@@ -195,7 +195,7 @@
                      onclick="$('fileInput').click()"
                      onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('fileInput').click(); }">
                     Drop a PNG here, click to browse,<br>or paste with Ctrl+V.
-                    <div class="hint">Several at once: the first is worked on, the rest help estimate skin.ini values.</div>
+                    <div class="hint" id="multiHint">Several at once: the first is worked on, the rest help estimate skin.ini values.</div>
                 </div>
                 <input type="file" id="fileInput" accept="image/png,image/webp,image/jpeg" multiple class="hidden" onchange="onFileInput(event)">
                 <p id="fileStatus" class="hint">No image loaded.</p>
@@ -207,12 +207,12 @@
                 <div class="sub" id="oldLabel">skin.ini of the PNG</div>
                 <div class="field">
                     <label for="inCW">ColumnWidth</label>
-                    <input type="number" id="inCW" min="1" max="400" step="any" placeholder="skin.ini">
+                    <input type="number" id="inCW" min="1" max="400" step="any" placeholder="auto">
                     <span class="unit" id="hintCW"></span>
                 </div>
                 <div class="field">
                     <label for="inHP">HitPosition</label>
-                    <input type="number" id="inHP" min="0" max="480" step="any" placeholder="skin.ini">
+                    <input type="number" id="inHP" min="0" max="480" step="any" placeholder="auto">
                     <span class="unit" id="hintHP"></span>
                 </div>
                 <div class="field" id="sourceRow">
@@ -848,6 +848,21 @@
             // In-game: the native-resolution file for each key (of the set, else of the open skin's key mode)
             r.nKeys = columns.length > 1 ? columns.length : S.skin ? S.skin.keys : 4;
             r.gameImgs = [...Array(r.nKeys)].map((_, k) => r.outputs.find(o => o.native && o.col === (columns.length > 1 ? k : 0)));
+            r.gameNow = Array(r.nKeys).fill({ img: d.src, cw: r.cw, hUnits: H / r.M });
+            // Converting a file of the open skin: every column shows its own receptor, run through the job
+            // convertSkin saves (columns sharing a file share the output, so it is rendered once)
+            const sk = S.skin;
+            const loaded = mode === 'convert' && !rotating && d.fromSkin && sk && sk.rec && sk.rec.cols.length === r.nKeys
+                && sk.list.find(e => e.canvas === d.src);
+            r.perFile = !!loaded;
+            if (loaded) {
+                const sides = sk.rec.cols.some(c => c.files.up.includes(loaded)) ? ['up', 'down'] : ['down', 'up'];
+                const files = sk.rec.cols.map(c =>
+                    sides.map(side => c.files[side].find(e => e.tier === loaded.tier) || c.files[side][0]).find(Boolean) || loaded);
+                r.gameNow = files.map((e, k) => ({ img: e.canvas, cw: r.used.from === 'ini' ? sk.rec.widths[k] : r.cw, hUnits: e.H / (e.tier === '2x' ? M2X : M1X) }));
+                const made = new Map(files.map(e => [e, compute(skinJob(d, e, sk, r.used), 'convert').main]));
+                r.gameImgs = files.map(e => made.get(e));
+            }
             return r;
         }
 
@@ -1267,18 +1282,18 @@
                 }
                 if (r.crop !== 'strict' || r.fitted || r.overflow) {
                     ctx.save();
-                    ctx.strokeStyle = '#ff66aa';
+                    ctx.strokeStyle = '#e5e5e5';
                     ctx.setLineDash([3, 3]);
                     ctx.strokeRect(bx - 3, Y(r.box.start), bw + 6, r.box.boxH * scale);
                     ctx.restore();
                 }
-                ctx.strokeStyle = '#38bdf8';
+                ctx.strokeStyle = '#ff66aa';
                 ctx.lineWidth = 1.5;
                 ctx.strokeRect(bx, Y(kTop), bw, (kEnd - kTop) * scale);
                 label(ctx, '0', bx - 4, Y(0), '#bbb');
                 label(ctx, String(r.H), bx - 4, Y(r.H), '#bbb');
-                if (kTop !== 0 && Math.abs(Y(kTop) - Y(0)) > 10) label(ctx, String(Math.round(kTop)), bx - 4, Y(kTop), '#7dd3fc');
-                if (Math.abs(Y(kEnd) - Y(r.H)) > 10) label(ctx, String(Math.round(kEnd)), bx - 4, Y(kEnd), '#7dd3fc');
+                if (kTop !== 0 && Math.abs(Y(kTop) - Y(0)) > 10) label(ctx, String(Math.round(kTop)), bx - 4, Y(kTop), '#ff8cc0');
+                if (Math.abs(Y(kEnd) - Y(r.H)) > 10) label(ctx, String(Math.round(kEnd)), bx - 4, Y(kEnd), '#ff8cc0');
             }
             ctx.strokeStyle = '#999';
             ctx.lineWidth = 1;
@@ -1294,7 +1309,7 @@
             drawCheckerboard(actx, ax, ay, aw, ah);
             actx.drawImage(out, ax, ay, aw, ah);
             if (r.mode === 'restore') {
-                actx.strokeStyle = '#4ade80';
+                actx.strokeStyle = '#ff66aa';
                 actx.lineWidth = 1;
                 actx.strokeRect(ax, ay, aw, ah);
             } else {
@@ -1331,29 +1346,31 @@
                 emptyText(g.ctx, g.W, g.H, 'No image loaded');
                 return;
             }
-            const d = r.d;
             const GAME_KEYS = r.nKeys;
             const groups = [];
             if (S.mode === 'convert') {
-                groups.push({ title: `current: ${fmt(r.cw)} / ${fmt(r.hp)}`, imgs: Array(GAME_KEYS).fill(d.src), cw: r.cw, hp: r.hp, hUnits: r.H / r.M });
+                const ws = r.gameNow.map(c => c.cw);
+                const [lo, hi] = [Math.min(...ws), Math.max(...ws)];
+                groups.push({ title: `current: ${fmt(lo)}${hi > lo ? `–${fmt(hi)}` : ''} / ${fmt(r.hp)}`, cols: r.gameNow, hp: r.hp });
             }
             const rendered = new Map();
-            const imgs = r.gameImgs.map(o => {
+            const cols = r.gameImgs.map(o => {
                 if (!rendered.has(o)) rendered.set(o, renderOutput(o));
-                return rendered.get(o);
+                return { img: rendered.get(o), cw: r.outCW, hUnits: r.perFile ? o.h / (o.tier === '2x' ? M2X : M1X) : r.main.h / r.M };
             });
             groups.push({
                 title: S.mode === 'convert' ? `new: ${fmt(r.outCW)} / ${fmt(r.outHP)}` : `${fmt(r.outCW)} / ${fmt(r.outHP)}`,
-                imgs, cw: r.outCW, hp: r.outHP, hUnits: r.main.h / r.M
+                cols, hp: r.outHP
             });
+            const groupCW = gr => gr.cols.reduce((sum, c) => sum + c.cw, 0);
 
             // Show the bottom part of the screen that holds the receptors and a note above them
             // (and the lane cover: from the top, the whole screen is shown)
             const [cover0, cover1] = S.cover.on ? coverSpan() : [480, 480];
-            const topUnits = Math.max(0, Math.min(cover0, ...groups.map(gr => Math.min(gr.hp - gr.cw * 1.6, 480 - gr.hUnits))) - 8);
+            const topUnits = Math.max(0, Math.min(cover0, ...groups.flatMap(gr => gr.cols.map(c => Math.min(gr.hp - c.cw * 1.6, 480 - c.hUnits)))) - 8);
             const span = 480 - topUnits;
             const gapPx = 40;
-            const totalCols = groups.reduce((sum, gr) => sum + gr.cw * GAME_KEYS, 0);
+            const totalCols = groups.reduce((sum, gr) => sum + groupCW(gr), 0);
             // Size the box to the playfield: fill the width, then use only the height that needs
             const innerW = vp.clientWidth - 12;
             const unitW = (innerW - 30 - gapPx * (groups.length - 1)) / totalCols;
@@ -1369,23 +1386,26 @@
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
             for (const gr of groups) {
-                const colW = gr.cw * unit;
-                const w = colW * GAME_KEYS;
+                const w = groupCW(gr) * unit;
                 ctx.fillStyle = '#161616';
                 ctx.fillRect(x, Y(topUnits), w, Y(480) - Y(topUnits));
-                for (let c = 0; c < GAME_KEYS; c++) {
-                    ctx.drawImage(gr.imgs[c], x + c * colW, Y(480) - gr.hUnits * unit, colW, gr.hUnits * unit);
+                const edges = [x];
+                for (const c of gr.cols) {
+                    const left = edges[edges.length - 1];
+                    ctx.drawImage(c.img, left, Y(480) - c.hUnits * unit, c.cw * unit, c.hUnits * unit);
+                    edges.push(left + c.cw * unit);
                 }
                 ctx.strokeStyle = '#555';
                 ctx.lineWidth = 1;
-                for (let c = 0; c <= GAME_KEYS; c++) {
+                for (const edge of edges) {
                     ctx.beginPath();
-                    ctx.moveTo(x + c * colW + 0.5, Y(topUnits));
-                    ctx.lineTo(x + c * colW + 0.5, Y(480));
+                    ctx.moveTo(edge + 0.5, Y(topUnits));
+                    ctx.lineTo(edge + 0.5, Y(480));
                     ctx.stroke();
                 }
                 // A note that has just reached HitPosition, in the second column
-                const noteX = x + colW;
+                const noteX = edges[1];
+                const colW = (gr.cols[1] || gr.cols[0]).cw * unit;
                 ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
                 ctx.fillRect(noteX, Y(gr.hp) - colW, colW, colW);
                 ctx.strokeStyle = '#fbbf24';
@@ -1540,10 +1560,10 @@
             if (r) pv.value = r.preview.key;
             const sw = c => `<span class="swatch" style="background:${c}"></span>`;
             $('legend').innerHTML = S.mode === 'restore'
-                ? `${sw('#38bdf8')}kept ${sw('#f43f5e')}removed below ${sw('#a855f7')}removed above`
+                ? `${sw('#ff66aa')}kept ${sw('#f43f5e')}removed below ${sw('#a855f7')}removed above`
                 : S.mode === 'make'
                     ? `${sw('#ff66aa')}receptor ${sw('#38bdf8')}empty space for HitPosition`
-                    : `Before: ${sw('#38bdf8')}kept ${sw('#f43f5e')}removed below ${sw('#a855f7')}removed above. After: ${sw('#ff66aa')}receptor ${sw('#38bdf8')}empty space for HitPosition`;
+                    : `Before: ${sw('#ff66aa')}kept ${sw('#f43f5e')}removed below ${sw('#a855f7')}removed above. After: ${sw('#ff66aa')}receptor ${sw('#38bdf8')}empty space for HitPosition`;
 
             // Output list
             $('outRows').innerHTML = r
@@ -1600,6 +1620,7 @@
             Object.keys(MODES).forEach(m => $(`tab-${m}`).classList.toggle('active', m === mode));
             $('modeDesc').textContent = MODES[mode].desc;
             $('oldLabel').textContent = MODES[mode].oldLabel;
+            $('multiHint').classList.toggle('hidden', !MODES[mode].skinInput);
             $('newGroup').classList.toggle('hidden', mode !== 'convert');
             $('offsetGroup').classList.toggle('hidden', mode === 'restore');
             $('cropGroup').classList.toggle('hidden', !MODES[mode].skinInput);
@@ -2385,6 +2406,30 @@
         const modeNames = list => list.map(k => `${k}K`).join(', ');
         const winPath = p => p.replace(/\//g, '\\');
 
+        // The job for one receptor file: what convertSkin writes and the in-game preview draws. m: the key
+        // mode's { rec, colOf }, u: the values its images are read with.
+        function skinJob(d, e, m, u) {
+            return {
+                ...d, src: e.canvas, name: e.name, ab: e.ab, setImgs: [], guess: null, source: 'ini',
+                cw: u.from === 'ini' ? m.rec.widths[m.colOf.get(e)] : u.cw, hp: u.hp,
+                scale: e.tier, crop: 'strict', width: 'image', rotMode: 'one', oneDir: 'same', srcDir: 'up',
+                names: {}, pattern: '', preview: null, fromSkin: null
+            };
+        }
+
+        // Names the changed settings that skinJob overrides, so nobody expects them in the skin
+        function skinIgnoredNote(d) {
+            const names = [
+                (d.rotMode === 'set' || (d.oneDir !== 'same' && d.oneDir !== d.srcDir)) && 'Rotation',
+                d.crop !== 'strict' && 'Crop',
+                d.scale !== 'auto' && 'Input resolution',
+                d.width !== 'image' && 'Output width'
+            ].filter(Boolean);
+            if (!names.length) return '';
+            const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+            return `${list} only affect${names.length > 1 ? '' : 's'} the loaded image (3. Save), not the skin.`;
+        }
+
         // Convert: every receptor file of the chosen key modes, from the values each was made for (step 2's
         // choice) to the new values, each at its own resolution and width.
         function convertSkin() {
@@ -2397,13 +2442,7 @@
                 for (const m of plan.modes) {
                     if (!m.u) continue;
                     for (const e of m.jobs) {
-                        const job = {
-                            ...d, src: e.canvas, name: e.name, ab: e.ab, setImgs: [], guess: null, source: 'ini',
-                            cw: m.u.from === 'ini' ? m.rec.widths[m.colOf.get(e)] : m.u.cw, hp: m.u.hp,
-                            scale: e.tier, crop: 'strict', width: 'image', rotMode: 'one', oneDir: 'same', srcDir: 'up',
-                            names: {}, pattern: '', preview: null
-                        };
-                        const r = compute(job, 'convert');
+                        const r = compute(skinJob(d, e, m, m.u), 'convert');
                         if (r.main.cutBelow) notes.push(`${e.rel}: ${r.main.cutBelow} px below the screen bottom cut`);
                         rendered.push({ rel: e.rel, canvas: renderOutput(r.main) });
                     }
@@ -2550,6 +2589,7 @@
             const sharedNote = plan && plan.sharedOut.length ? ` Some images are also used by ${modeNames(plan.sharedOut)}, which is not ticked, and will change there too.` : '';
             const centerNote = (S.skinCenter ? ` The playfield is centered for ${S.aspect}.` : '') +
                 (S.cover.on ? ' A lane cover is saved too (StageBottom).' : '');
+            const ignored = S.mode === 'convert' ? skinIgnoredNote(d) : '';
             if (!targets.length) {
                 html += '<p class="hint">Tick at least one key mode.</p>';
             } else if (sk.pending === 'convert' && plan) {
@@ -2558,7 +2598,7 @@
                     : `${m.keys}K: ${m.jobs.length} files from ${fmt(m.u.cw)} / ${fmt(m.u.hp)} (${m.u.from === 'ini' ? 'skin.ini' : 'estimate'})` +
                       (m.jobs.length < m.list.length ? `, ${m.list.length - m.jobs.length} more shared with a key mode above` : ''));
                 html += confirm(`Convert to ${fmt(d.ncw)} / ${fmt(d.nhp)}${d.offset ? `, offset ${d.offset > 0 ? '+' : ''}${fmt(d.offset)} px` : ''}?<br>` +
-                    lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote, 'convertSkin', 'Convert');
+                    lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote + (ignored && `<br><b>${ignored}</b><br>`), 'convertSkin', 'Convert');
             } else if (sk.pending === 'make' && plan && r) {
                 const set = d.rotMode === 'set';
                 const mismatch = set ? targets.filter(k => k !== d.setDirs.length) : [];
@@ -2566,7 +2606,7 @@
                     (mismatch.length ? ` ${modeNames(mismatch)} ${mismatch.length > 1 ? 'have' : 'has'} a different key count than the set, so ${mismatch.length > 1 ? 'they get' : 'it gets'} the default directions.` : '') +
                     centerNote, 'makeSkin', 'Save');
             } else if (S.mode === 'convert') {
-                html += `<button class="btn"${busy} onclick="askSkin('convert')">${sk.busy ? 'Reading…' : `Convert the receptors of ${modeNames(targets)}…`}</button>`;
+                html += (ignored && `<p class="hint">${ignored}</p>`) + `<button class="btn"${busy} onclick="askSkin('convert')">${sk.busy ? 'Reading…' : `Convert the receptors of ${modeNames(targets)}…`}</button>`;
             } else if (S.mode === 'make') {
                 html += r ? `<div class="btn-row"><label class="choice"><input type="radio" name="skinSide" ${S.skinPressed ? '' : 'checked'} onchange="S.skinPressed = false; update()"> Unpressed (KeyImage)</label>` +
                     `<label class="choice"><input type="radio" name="skinSide" ${S.skinPressed ? 'checked' : ''} onchange="S.skinPressed = true; update()"> Pressed (KeyImageD)</label></div>` +
