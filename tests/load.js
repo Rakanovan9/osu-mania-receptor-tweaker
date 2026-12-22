@@ -58,7 +58,9 @@ function loadPage(storage = {}) {
     const els = {};
     const document = Object.assign(element('document'), {
         getElementById: id => els[id] ||= Object.assign(element(id.startsWith('cv') ? 'canvas' : 'div'), limits(html, id)),
-        createElement: element, body: element('body'), activeElement: null
+        createElement: element, body: element('body'), activeElement: null,
+        // Page-wide listeners are kept, so a test can send them an event: document.on.keydown(event)
+        on: {}, addEventListener(type, fn) { this.on[type] = fn; }
     });
     const ctx = vm.createContext({
         document, console, Blob, TextEncoder, TextDecoder, atob, btoa, setTimeout: () => 0, clearTimeout() {},
