@@ -281,6 +281,7 @@
 
         /* Save bar */
         .savebar { flex: none; background: var(--bar); padding: 0 24px; }
+        #coverSkin .btn { white-space: normal; }
         #barNote, #confirm { font-size: 13px; max-height: 40vh; overflow: auto; }
         #barNote:not(:empty), #confirm:not(:empty) { padding: 12px 0 0; }
         #barNote { color: var(--note); }
@@ -359,7 +360,7 @@
             <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">Etterna</button>
         </div>
         <div class="skinctl">
-            <span id="skinName"></span>
+            <span id="skinName" role="status"></span>
             <select id="selSkinKeys" aria-label="Key mode" class="hidden"></select>
             <button class="link" id="btnSkin" onclick="skinButton()">Open skin folder</button>
         </div>
@@ -685,7 +686,7 @@
     </main>
 
     <footer class="savebar hidden" id="bar">
-        <div id="barNote"></div>
+        <div id="barNote" role="status"></div>
         <div id="confirm"></div>
         <div class="barrow">
             <div id="barText"></div>
@@ -725,7 +726,7 @@
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
             // Etterna tab settings, and the noteskin built from them (id: the latest build)
-            et: { down: true, swap: false, id: 0, key: '', ini: null, result: null, osu: null, error: '' },
+            et: { down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -1799,8 +1800,10 @@
             show('tabs', !nothingLoaded());
             show('btnSkin', !start || !!sk);
             $('btnSkin').textContent = sk ? 'Close skin' : 'Open skin folder';
-            $('skinName').textContent = sk ? sk.name : '';
-            $('skinName').title = sk ? sk.name : '';
+            const name = S.reading ? 'Reading the skin…' : sk ? sk.name : '';
+            if ($('skinName').textContent !== name) $('skinName').textContent = $('skinName').title = name; // live region
+            // Nothing can be edited while a save runs, or it would write a mix of old and new values
+            ['panel', 'tabs', 'stage'].forEach(id => { $(id).inert = !!sk?.busy; });
             show('selSkinKeys', !!sk);
             if (!sk) return;
             const counts = sk.ini.keyCounts();
@@ -1855,6 +1858,12 @@
             if (S.mode === 'convert' && !d.ncwTyped && d.src) {
                 d.ncw = usedValues(d).cw;
                 $('inNCW').value = d.ncw;
+            }
+            // A confirmation closes when anything it was made from changes, so what is confirmed is what is saved
+            if (S.skin?.pending) {
+                const made = JSON.stringify([settingsJson(), S.skinPressed, S.skin.keys, [...S.skin.targets], { ...d, src: 0 }]);
+                S.skin.asked ??= { made, src: d.src };
+                if (S.skin.asked.made !== made || S.skin.asked.src !== d.src) S.skin.pending = S.skin.plan = null;
             }
             const r = compute();
             const M = r ? r.M : M1X;
@@ -2027,7 +2036,7 @@
             renderReceptors(d);
             renderCenter(d);
             renderCover();
-            renderBar(d, r);
+            if (!onStart()) renderBar(d, r); // drawing it unseen would use up a save's message
             drawPreviews(r);
             drawGame(r);
         }
@@ -2129,9 +2138,16 @@
 
         const isImageFile = f => f && /^image\//.test(f.type);
 
+        // Images dropped or pasted during a save are refused: the save is still reading the current ones
+        function saving() {
+            if (S.skin?.busy) showToast('Wait for the save to finish.');
+            return !!S.skin?.busy;
+        }
+
         // Loads the image to work on. Any extra files (several dropped or picked at once) are taken as
         // the skin's other receptor images and only used for the estimate.
         async function loadFile(file, extra = []) {
+            if (saving()) return;
             if (!isImageFile(file)) {
                 showToast('Not an image. Use PNG, WebP or JPEG.');
                 return;
@@ -2145,6 +2161,7 @@
                 showToast('Could not read that image.');
                 return;
             }
+            if (saving()) return;
             const d = S.data[mode];
             setImage(d, c, file.name || 'pasted.png');
             if (MODES[mode].skinInput) {
@@ -2590,15 +2607,15 @@
         const hasBridge = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_skin);
 
         // Skin folder access in the desktop app (Python side, see desktop/app.py)
-        function bridgeFS(name) {
+        function bridgeFS({ id, name }) {
             const api = window.pywebview.api;
             return {
                 name,
                 async read(rel) {
-                    const b64 = await api.read_file(rel);
+                    const b64 = await api.read_file(id, rel);
                     return b64 == null ? null : b64ToBytes(b64);
                 },
-                async write(rel, bytes) { await api.write_file(rel, bytesToB64(bytes)); }
+                async write(rel, bytes) { await api.write_file(id, rel, bytesToB64(bytes)); }
             };
         }
 
@@ -2637,13 +2654,17 @@
             };
         }
 
+        const noSkinIni = () => showToast('No skin.ini in that folder. Pick a skin folder inside osu!\\Skins.');
+
         async function openSkin() {
+            if (S.skin?.busy) return;
             let fs;
             try {
                 if (hasBridge()) {
-                    const name = await window.pywebview.api.pick_skin();
-                    if (!name) return;
-                    fs = bridgeFS(name);
+                    const picked = await window.pywebview.api.pick_skin(); // false: no skin.ini there
+                    if (picked === false) return noSkinIni();
+                    if (!picked) return;
+                    fs = bridgeFS(picked);
                 } else if (window.showDirectoryPicker) {
                     fs = handleFS(await window.showDirectoryPicker({ id: 'skin', mode: 'readwrite' }));
                 } else {
@@ -2654,11 +2675,21 @@
                 if (!(e && e.name === 'AbortError')) showToast('Could not open the folder.');
                 return;
             }
-            const iniBytes = await fs.read('skin.ini');
-            if (!iniBytes) {
-                showToast('No skin.ini in that folder. Pick a skin folder inside osu!\\Skins.');
-                return;
+            S.reading = true;
+            update();
+            try {
+                await showSkin(fs);
+            } finally {
+                S.reading = false;
+                update();
             }
+            keepFocus();
+        }
+
+        async function showSkin(fs) {
+            const iniBytes = await fs.read('skin.ini');
+            if (!iniBytes) return noSkinIni();
+            if (S.skin?.busy) return; // a save started on the open skin meanwhile
             const ini = new SkinIni(iniBytes);
             const counts = ini.keyCounts();
             // Opens on the key mode picked last time (if the skin has it), else 4K, else the first one
@@ -2668,7 +2699,6 @@
             S.skin = { fs, name: fs.name, ini, keys: 0, targets: new Set([first]), cache: new Map(), msg: null, pending: null, plan: null, busy: false };
             S.home = false;
             await loadSkinKeys(first);
-            keepFocus();
         }
 
         async function loadSkinFile(fs, rel) {
@@ -2738,6 +2768,7 @@
             sk.plan = null;
             sk.msg = null;
             const view = await loadModeFiles(keys);
+            if (S.skin !== sk || sk.keys !== keys) return; // closed, or another key mode picked meanwhile
             sk.rec = view.rec;
             sk.list = view.list;
             sk.colOf = view.colOf;
@@ -2773,7 +2804,7 @@
 
         function closeSkin() {
             S.skin = null;
-            S.et.ini = null;
+            S.et.rec = null;
             update();
         }
 
@@ -2785,6 +2816,7 @@
 
         // Picking a key mode also makes it the one saved into (more can be ticked after)
         function pickKeys(keys) {
+            if (S.skin.busy) return;
             S.skin.targets = new Set([keys]);
             try { localStorage.setItem('skinKeys', keys); } catch { /* storage unavailable */ }
             loadSkinKeys(keys).then(keepFocus);
@@ -2802,8 +2834,8 @@
         // rule ("Old values to use") applied to each other key mode's own skin.ini values and set-wide estimate.
         function modeValues(m, d) {
             const sk = S.skin;
-            if (m.keys === sk.keys && d.fromSkin) return usedValues(d);
             if (!m.list.length) return null;
+            if (m.keys === sk.keys && d.fromSkin) return usedValues(d);
             const e = m.list[0];
             const tmp = {
                 src: e.canvas, name: e.name, ab: e.ab, cw: m.rec.widths[m.colOf.get(e)], hp: m.rec.hp,
@@ -2841,10 +2873,18 @@
             try {
                 sk.plan = await planSkin(kind);
                 sk.pending = kind;
+                sk.asked = null; // update() notes what the confirmation is made from
+                sk.askedAt = Date.now();
             } finally {
                 sk.busy = false;
                 update();
             }
+        }
+
+        // The confirm button appears where the first one was: a double-click must not press both
+        function confirmSkin() {
+            if (!S.skin?.pending || Date.now() - S.skin.askedAt < 600) return;
+            return S.skin.pending === 'convert' ? convertSkin() : makeSkin();
         }
 
         function cancelSkin() {
@@ -3185,7 +3225,7 @@
             if (done) {
                 const [, title, sub] = /^(.*?\.) (.*)$/s.exec(msg.text) || [null, msg.text, ''];
                 barSay(title, sub);
-                setHtml($('barActions'), undo || button('Done', 'clearResult()'));
+                setHtml($('barActions'), undo + button('Done', 'clearResult()'));
                 return;
             }
 
@@ -3216,7 +3256,7 @@
             if (!targets.length) barSay('Pick at least one key mode under “Apply to”.');
             else if (noFiles) barSay(`No receptor files found in ${modes}.`, 'Pick another key mode.');
             else if (S.mode === 'convert') {
-                barSay(onScreen ? `Tweak ${sk.list.length} files in ${modes} from ${r ? oldValuesText(r) : 'skin.ini'} to ${newVals}`
+                barSay(onScreen ? `Tweak ${sk.list.length} files in ${modes}${r && d.fromSkin ? ` from ${oldValuesText(r)}` : ''} to ${newVals}`
                     : `Tweak the receptors of ${modes} to ${newVals}`, sub);
             } else if (r) {
                 barSay(`Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modes}` +
@@ -3225,7 +3265,7 @@
 
             const off = !targets.length || noFiles || (S.mode === 'make' && !r) ? ' disabled' : busy;
             setHtml($('barActions'), pending
-                ? button('Cancel', 'cancelSkin()', busy) + primary(sk.busy ? 'Saving…' : S.mode === 'convert' ? 'Tweak' : 'Save', S.mode === 'convert' ? 'convertSkin()' : 'makeSkin()', `${busy} aria-describedby="confirm"`)
+                ? button('Cancel', 'cancelSkin()', busy) + primary(sk.busy ? 'Saving…' : S.mode === 'convert' ? 'Tweak' : 'Save', 'confirmSkin()', `${busy} aria-describedby="confirm"`)
                 : undo + exportOne + primary(sk.busy ? 'Reading…' : S.mode === 'convert' ? 'Tweak skin' : 'Save into skin', `askSkin('${S.mode}')`, off));
         }
 
@@ -3246,10 +3286,10 @@
             const sk = S.skin;
             const opts = { name: etName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
             const key = JSON.stringify([sk.keys, opts]);
-            // sk.ini is replaced after every save into the skin
-            if (S.et.key === key && S.et.ini === sk.ini) return;
+            // sk.rec is replaced once a key mode's files are read, also after every save into the skin
+            if (S.et.key === key && S.et.rec === sk.rec) return;
             const id = S.et.id + 1;
-            Object.assign(S.et, { id, key, ini: sk.ini, result: null, osu: null, error: '' });
+            Object.assign(S.et, { id, key, rec: sk.rec, result: null, osu: null, error: '' });
             let result = null, osu = null, error = '';
             try {
                 result = await etternaSkin(sk, sk.keys, opts);
@@ -3572,6 +3612,8 @@
         $('inEtName').addEventListener('input', e => { S.skin.etName = e.target.value; update(); });
         $('chkEtDown').addEventListener('change', e => { S.et.down = e.target.checked; update(); });
         $('chkEtSwap').addEventListener('change', e => { S.et.swap = e.target.checked; update(); });
+        // A held Enter would press whichever button the focus moves to
+        document.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault(); }, true);
         // The "Apply to" list closes like a menu: on Escape or a click elsewhere
         document.addEventListener('click', e => { if ($('apply').open && !e.composedPath().includes($('apply'))) $('apply').open = false; });
         $('apply').addEventListener('keydown', e => {

@@ -21,35 +21,41 @@ def web_root():
 
 class Api:
     def __init__(self):
-        self._skin = None  # the skin folder the page opened; every path below is relative to it
+        self._skins = {}  # id -> skin folder the page opened; each call names its own, so a write cannot reach another
 
     def pick_skin(self):
-        """Shows a folder dialog (starting in osu!'s Skins folder). Returns the folder name, or None."""
+        """Shows a folder dialog (starting in osu!'s Skins folder). Returns {"id", "name"} of the picked skin,
+        None if cancelled, or False if the folder has no skin.ini."""
         start = SKINS_DIR if os.path.isdir(SKINS_DIR) else ""
         result = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, directory=start)
         if not result:
             return None
-        self._skin = os.path.realpath(result if isinstance(result, str) else result[0])
-        return os.path.basename(self._skin)
+        folder = os.path.realpath(result if isinstance(result, str) else result[0])
+        if not os.path.isfile(os.path.join(folder, "skin.ini")):
+            return False
+        skin = len(self._skins) + 1
+        self._skins[skin] = folder
+        return {"id": skin, "name": os.path.basename(folder)}
 
-    def _path(self, rel):
-        if not self._skin:
+    def _path(self, skin, rel):
+        root = self._skins.get(skin)
+        if not root:
             raise ValueError("no skin folder open")
-        path = os.path.realpath(os.path.join(self._skin, rel))
-        if os.path.commonpath([path, self._skin]) != self._skin:
+        path = os.path.realpath(os.path.join(root, rel))
+        if os.path.commonpath([path, root]) != root:
             raise ValueError("path outside the skin folder")
         return path
 
-    def read_file(self, rel):
+    def read_file(self, skin, rel):
         """The file's bytes as base64, or None if it does not exist."""
-        path = self._path(rel)
+        path = self._path(skin, rel)
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as f:
             return base64.b64encode(f.read()).decode()
 
-    def write_file(self, rel, data_b64):
-        path = self._path(rel)
+    def write_file(self, skin, rel, data_b64):
+        path = self._path(skin, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(base64.b64decode(data_b64))
