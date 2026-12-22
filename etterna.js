@@ -60,7 +60,7 @@ return Def.ActorFrame {
 `;
 
 // Etterna reads a noteskin's name back as a player option: lowercased, split at spaces and commas,
-// and a mod word or a speed like "2x" or "c500" wins over a noteskin of that name.
+// and a mod word or a speed like "2x", "c500" or "m-1" wins over a noteskin of that name.
 const ETTERNA_TAKEN = new Set(('default common global instructions clearall resetspeed life lives bar battery lifetime norecover ' +
     'power-drop suddendeath death normal-drain boost brake land wave expand dwiwave boomerang drunk dizzy confusion mini tiny ' +
     'flip invert tornado tipsy bumpy beat xmode twirl roll hidden hiddenoffset sudden suddenoffset stealth blink randomvanish ' +
@@ -68,17 +68,20 @@ const ETTERNA_TAKEN = new Set(('default common global instructions clearall rese
     'attackmines echo stomp jackjs anchorjs icyworld planted floored twister holdrolls nojumps nohands noquads reverse split ' +
     'alternate cross centered noholds norolls nomines nostretch nolifts nofakes dark blind cover randomattacks noattacks ' +
     'playerautoplay holdreleases passmark overhead incoming space hallway distant skew tilt noteskin randomspeed failarcade ' +
-    'failimmediate failendofsong failimmediatecontinue failatend failoff faildefault muteonerror random practicemode converge').split(' '));
+    'failimmediate failendofsong failimmediatecontinue failatend failoff faildefault muteonerror random practicemode converge ' +
+    // Noteskins that come with Etterna: extracting ours would overwrite them
+    'dividebyinf dividebyzero dividebyzerohollow dividebyzero_halved dividebyzero_semihalved multiplybyzero multiplybyzerodoubleres ' +
+    'subtractbyzero orbital retrobar retrobar-iidx retrobar-o2jam retrobar-razor retrobar-razor_o2').split(' '));
 
 function etternaName(name) {
     const safe = String(name || '')
         .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '_')
         .replace(/_*-_*/g, '-')
-        .slice(0, 60)
+        .replace(/^(.{60}).*/u, '$1')
         .replace(/^[_.-]+|[_.-]+$/g, '');
     if (!safe) return 'osu-skin';
     const taken = ETTERNA_TAKEN.has(safe.toLowerCase()) ||
-        /^([cm][\d.].*|\d+(\.\d+)?x|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/i.test(safe);
+        /^([cm]-?([\d.]|inf|nan).*|\d+(\.\d+)?x|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/i.test(safe);
     return taken ? `osu-${safe}` : safe;
 }
 
@@ -151,8 +154,9 @@ function etternaRows(img, sy, sh, h) {
 // column's width. Measured in osu!stable; notes do scale with the column. k: Etterna px per image row.
 const etternaRowScale = (img, px) => px / (img.tier === '2x' ? M2X : M1X);
 
-// How far down a tall body its end can reach. Past this it is taken to be straight.
-const etternaEndLimit = img => Math.min(img.H >> 1, img.W * 4);
+// The row by which a tall body's end is over: at most four widths below the first visible row. From there on
+// it is taken to be straight.
+const etternaEndLimit = img => img.ab.top + Math.min((img.H - img.ab.top) >> 1, img.W * 4);
 
 // Etterna repeats a body by texture wrapping, which needs a height that is a power of two
 const etternaPower = px => 2 ** Math.min(10, Math.max(4, Math.round(Math.log2(px))));
@@ -160,8 +164,9 @@ const etternaPower = px => 2 ** Math.min(10, Math.max(4, Math.round(Math.log2(px
 // The hold body as one tile: a piece from below the end of a tall image, or a whole short one.
 function etternaBody(img, k, flip, tall) {
     if (!img || !img.ab) return etternaCanvas(ETTERNA_W);
-    const sh = tall ? Math.min(img.H, Math.max(1, Math.round(ETTERNA_W / k))) : img.H;
-    const sy = tall ? Math.min(etternaEndLimit(img), img.H - sh) : 0;
+    const need = Math.max(1, Math.round(ETTERNA_W / k));
+    const sy = tall ? Math.max(img.ab.top, Math.min(etternaEndLimit(img), img.H - need)) : 0;
+    const sh = tall ? Math.min(need, img.H - sy) : img.H;
     const h = tall ? ETTERNA_W : etternaPower(sh * k);
     const data = etternaRows(img, sy, sh, h);
     if (flip) etternaFlip(data);
@@ -184,8 +189,8 @@ function etternaEnd(img) {
     const { W } = img;
     const px = srcPixels(img.canvas);
     const limit = etternaEndLimit(img), straight = limit * W * 4;
-    let rows = Math.min(limit, img.ab.top);
-    const clear = rows;
+    const clear = img.ab.top;
+    let rows = clear;
     for (let y = clear; y < limit; y++) {
         let diff = 0;
         for (let i = 0; i < W * 4; i++) diff += Math.abs(px[y * W * 4 + i] - px[straight + i]);
@@ -244,14 +249,14 @@ async function etternaSkin(sk, keys, opts = {}) {
     const swap = keys === 4 && !!opts.swap23;
     const v = sk.ini.values(span);
     const rec = skinReceptors(sk.ini, keys);
-    const widths = rec.widths.map(w => w > 0 ? w : INI_DEFAULTS.ColumnWidth);
-    const scaleWidth = parseFloat(v.widthfornoteheightscale) > 0 ? parseFloat(v.widthfornoteheightscale) : Math.min(...widths);
+    const widths = rec.widths;
+    const scaleWidth = parseFloat(v.widthfornoteheightscale) > 0 ? saneWidth(parseFloat(v.widthfornoteheightscale)) : Math.min(...widths);
     const hp = Math.min(480, Math.max(240, rec.hp)); // osu!'s own limits
     const kinds = defaultKeyImages(keys).map(n => n.replace('mania-key', ''));
     const general = sk.ini.sections().find(s => s[0].toLowerCase() === 'general');
     const version = (general && sk.ini.values(general.slice(1)).version) || '1.0';
     // How bodies fill a hold: 0 stretched, 1 repeated from the tail, 2 repeated from the head
-    const bodyStyle = col => v[`notebodystyle${col}`] ?? v.notebodystyle ?? (parseFloat(version) < 2.5 ? '0' : '1');
+    const bodyStyle = col => v[`notebodystyle${col}`] || v.notebodystyle || (parseFloat(version) < 2.5 ? '0' : '1');
 
     const said = new Map(); // message → lanes it applies to
     const say = (lane, text) => said.set(text, [...(said.get(text) || []), lane]);
@@ -359,7 +364,7 @@ async function etternaSkin(sk, keys, opts = {}) {
             button: name,
             note: noteCanvas,
             head: place(head),
-            body: stretched ? etternaStretched(body, k, flipBody) : body ? etternaBody(body, k, flipBody, long) : l.unreadable ? etternaBar() : etternaCanvas(ETTERNA_W),
+            body: stretched ? etternaStretched(body, k, flipBody) : body ? etternaBody(body, k, flipBody, long) : etternaBar(),
             tail: place(tail, flipTail),
             cap,
             receptor,
@@ -403,6 +408,12 @@ async function etternaSkin(sk, keys, opts = {}) {
     notes.push('Hit lighting, stage images, judgments and sounds are not carried over. Mines use Etterna\'s own.');
 
     return { game: game.game, name, files, notes, lanes: out };
+}
+
+// The name is only in the paths, so changing it needs no new build
+function etternaRename(result, name) {
+    result.name = etternaName(name);
+    for (const f of result.files) f.path = ['NoteSkins', result.game, result.name, f.path.split('/').pop()].join('/');
 }
 
 async function etternaZip(result) {

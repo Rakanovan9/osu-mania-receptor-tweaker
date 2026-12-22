@@ -61,12 +61,12 @@ test('a noteskin build that was overtaken is ignored', async () => {
     await openSkin(run);
     const builds = [];
     const img = { width: 128, height: 128 };
-    const result = name => ({ name, notes: [name], lanes: Array(4).fill({ note: img, head: img, body: img, tail: img, cap: img, receptor: img, headOffset: 0, tailOffset: 0, noteH: 1 }) });
+    const result = name => ({ name, game: 'dance', files: [{ path: 'NoteSkins/dance/x/metrics.ini' }], notes: [name], lanes: Array(4).fill({ note: img, head: img, body: img, tail: img, cap: img, receptor: img, headOffset: 0, tailOffset: 0, noteH: 1 }) });
     run('(build) => { globalThis.etternaSkin = build; }')(
         (sk, keys, opts) => new Promise(done => builds.push(() => done(result(opts.name)))));
 
     run("setMode('etterna')");
-    run("S.skin.etName = 'newer'; update()");
+    run("S.skin.etName = 'newer'; S.skin.rec = { ...S.skin.rec }; update()"); // as after a save into the skin
     run('update()'); // nothing changed, so nothing is rebuilt
     assert.equal(builds.length, 2);
     builds[1]();
@@ -75,4 +75,8 @@ test('a noteskin build that was overtaken is ignored', async () => {
     await new Promise(setImmediate);
     assert.equal(run('S.et.result.name'), 'newer');
     assert.match(run("$('barText').innerHTML"), /Save “newer” as an Etterna noteskin for 4K/);
+    run("S.skin.etName = 'last one'; update()");
+    assert.equal(builds.length, 2, 'a new name needs no new build');
+    assert.equal(run('S.et.result.files[0].path'), 'NoteSkins/dance/last_one/metrics.ini');
+    assert.match(run("$('barText').innerHTML"), /Save “last_one”/);
 });

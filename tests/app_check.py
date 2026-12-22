@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as root:
     assert not os.path.exists(os.path.join(root, "b", "k.png"))
     assert api.read_file(a["id"], "k.png") == data
     assert api.read_file(b["id"], "k.png") is None
+    assert api.read_file(b["id"], "../a/k.png") is None
+    assert api.read_file(b["id"], "Q:/k.png") is None
     assert refused(lambda: api.write_file(a["id"], "../b/k.png", data))
     assert refused(lambda: api.write_file(99, "k.png", data))
 print("ok")

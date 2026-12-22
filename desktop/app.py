@@ -47,8 +47,11 @@ class Api:
         return path
 
     def read_file(self, skin, rel):
-        """The file's bytes as base64, or None if it does not exist."""
-        path = self._path(skin, rel)
+        """The file's bytes as base64, or None if the skin has no such file (skin.ini can name one outside it)."""
+        try:
+            path = self._path(skin, rel)
+        except ValueError:
+            return None
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as f:

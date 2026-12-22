@@ -102,7 +102,13 @@ for (const [keys, game] of [[4, 'dance'], [7, 'kb7']]) {
             }
         }
         assert.match(file(res, 'metrics.ini').text, /^\[Global\]\nFallbackNoteSkin=common\n/);
-        assert.match(file(res, 'NoteSkin.lua').text, /return "", "Fallback Receptor"/);
+        for (const flip of ['FlipHeadAndTail', 'FlipHoldBody']) assert.match(file(res, 'metrics.ini').text, new RegExp(`\\n${flip}WhenReverse=1\\n`));
+        // The Lua that redir() above stands for
+        const lua = file(res, 'NoteSkin.lua').text;
+        for (const line of ['return "", "Fallback Receptor"', 'sElement:gsub(" Active$", ""):gsub(" Inactive$", "")', 'sElement:gsub("^Roll ", "Hold ")', 'return sButton, sElement']) {
+            assert.ok(lua.includes(line), line);
+        }
+        assert.match(file(res, 'Fallback Receptor.lua').text, /"Pressed Receptor"\),\s+InitCommand = function\(self\) self:visible\(false\) end/);
         for (const name of BLANK) assert.ok(!ours.some(f => f.includes(name)));
         assert.strictEqual(res.lanes.length, keys);
         assert.strictEqual(res.lanes[0].button, buttons[0]);
@@ -240,6 +246,55 @@ test('a percy gap has the size it has in osu!stable', async () => {
     assert.strictEqual(res.lanes[0].cap.height, 2);
 });
 
+test('a percy gap many widths long is found whole, and the repeated tile has no hole', async () => {
+    const res = await convert(await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 4000, 300, 300) }));
+    assert.strictEqual(res.lanes[0].tailOffset, -187); // 300 rows at 1.6 per unit
+    const body = image(res, 'Left Hold Body');
+    for (let y = 0; y < 128; y++) assert.strictEqual(alpha(body, 64, y), 255, `row ${y}`);
+    // Little left below the gap: still only visible rows
+    const short = image(await convert(await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 1000, 950, 950) })), 'Left Hold Body');
+    for (let y = 0; y < 128; y++) assert.ok(alpha(short, 64, y) > 200, `row ${y}: ${alpha(short, 64, y)}`);
+});
+
+test('the body starts and ends by the head, which can be taller or shorter than the note', async () => {
+    const offsets = async h => {
+        const l = (await convert(await skin(INI4, { 'mania-note1H.png': await png(128, h) }))).lanes[0];
+        return [l.headOffset, l.tailOffset];
+    };
+    // Note 32 units tall; both are hit with the bottom edge, so a 64 unit head's center is 16 units further up
+    assert.deepStrictEqual(await offsets(128), [16, 16]);
+    assert.deepStrictEqual(await offsets(32), [-8, -8]);
+});
+
+test('without any readable body image a bar stands in', async () => {
+    const none = await skin(INI4), broken = await skin(INI4);
+    for (const k of ['1', '2']) {
+        delete none[`mania-note${k}L.png`];
+        broken[`mania-note${k}L.png`] = new Uint8Array([1, 2, 3]);
+    }
+    for (const files of [none, broken]) {
+        const res = await convert(files);
+        assert.strictEqual(alpha(image(res, 'Left Hold Body'), 64, 64), 160);
+        assert.ok(res.notes.includes('All lanes: no hold body image; a plain bar stands in.'));
+    }
+});
+
+test('odd skin.ini values neither hang nor break the conversion', async () => {
+    const res = await convert(await skin('[General]\nVersion: 2.4\n[Mania]\nKeys: 4\nconstructor: 1\n__proto__: 1\nNoteBodyStyle:\n' +
+        'ColumnWidth: 64,-64,1e9,0.0000001\nWidthForNoteHeightScale: 0.0000001\n'));
+    assert.ok(res.lanes.every(l => l.stretched));
+    const rec = run('skinReceptors')({ mania: () => [0, 1], values: () => ({ columnwidth: '64,-64,1e9,0.0000001' }), allValues: () => ({}) }, 4);
+    assert.deepStrictEqual(plain(rec.widths), [64, run('INI_DEFAULTS').ColumnWidth, 1000, 1]);
+});
+
+test('renaming changes only the folder', async () => {
+    const res = await convert(await skin(INI4));
+    const names = res.files.map(f => f.path.split('/').pop());
+    run('etternaRename')(res, 'Other one');
+    assert.strictEqual(res.name, 'Other_one');
+    assert.deepStrictEqual(plain(res.files.map(f => f.path)), plain(names.map(n => `NoteSkins/dance/Other_one/${n}`)));
+});
+
 test('an end that fades over more than a lane is squeezed into one', async () => {
     const res = await convert(await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 1000, 0, 200) }));
     assert.strictEqual(res.lanes[0].cap.height, 128);
@@ -281,9 +336,10 @@ test('the folder name is safe for Windows and for Etterna\'s option strings', ()
     assert.strictEqual(name(' - a<b>:"c"/d\\e|f?g*, h. '), 'a_b_c_d_e_f_g_h');
     assert.strictEqual(name('boj!mania [v2.0]...'), 'boj_mania_v2.0');
     assert.strictEqual(name('薄磗（紫面頭）'), '薄磗_紫面頭');
-    for (const taken of ['default', 'Dark', 'CON', 'c500', '2.5x']) assert.strictEqual(name(taken), `osu-${taken}`);
+    for (const taken of ['default', 'Dark', 'CON', 'c500', '2.5x', 'C-4', 'M-16', 'minfinite', 'SubtractByZero', 'retrobar']) assert.strictEqual(name(taken), `osu-${taken}`);
     assert.strictEqual(name('...'), 'osu-skin');
     assert.ok(name('a'.repeat(200)).length <= 60);
+    assert.strictEqual(name('a'.repeat(59) + '𠀀b'), 'a'.repeat(59) + '𠀀');
 });
 
 test('a skin without the key mode or without note images is refused', async () => {

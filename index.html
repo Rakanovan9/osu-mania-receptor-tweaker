@@ -2494,7 +2494,7 @@
                 return out;
             }
             values([a, b]) {
-                const out = {};
+                const out = Object.create(null); // a key can be named like an Object member
                 for (let i = a + 1; i < b; i++) {
                     const [k, v] = SkinIni.kv(this.lines[i]);
                     if (k) out[k.toLowerCase()] = utf8Read(v);
@@ -2503,7 +2503,7 @@
             }
             // Every value of each key, in file order (skins sometimes list a key twice)
             allValues([a, b]) {
-                const out = {};
+                const out = Object.create(null);
                 for (let i = a + 1; i < b; i++) {
                     const [k, v] = SkinIni.kv(this.lines[i]);
                     if (k) (out[k.toLowerCase()] ||= []).push(utf8Read(v));
@@ -2579,6 +2579,9 @@
         // KeyImage value → path without extension, with forward slashes
         const imageBase = name => name.replace(/\\/g, '/').trim().replace(/^\/+/, '').replace(/\.png$/i, '');
 
+        // A width no skin means would hang the image resampling or the previews
+        const saneWidth = w => w > 0 ? Math.min(1000, Math.max(1, w)) : INI_DEFAULTS.ColumnWidth;
+
         // Receptor names and skin.ini values for one key mode.
         function skinReceptors(ini, keys) {
             const span = ini.mania(keys);
@@ -2591,7 +2594,7 @@
             const names = (key, def) => (all[key] || []).map(imageBase).filter(Boolean).concat(all[key] ? [] : [imageBase(def)]);
             return {
                 hasSection: !!span,
-                widths: iniNumbers(v.columnwidth, keys, INI_DEFAULTS.ColumnWidth),
+                widths: iniNumbers(v.columnwidth, keys, INI_DEFAULTS.ColumnWidth).map(saneWidth),
                 hp: Number.isFinite(hp) ? hp : INI_DEFAULTS.HitPosition,
                 cols: defs.map((def, c) => {
                     const upAll = names(`keyimage${c}`, def);
@@ -3280,14 +3283,17 @@
 
         const etName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
 
-        // Builds the noteskin when the skin, key mode or a setting changed. A slower, older build that
+        // Builds the noteskin when the skin, key mode or a setting changed (a new name only renames it). A slower, older build that
         // finishes after a newer one is ignored.
         async function buildEtterna() {
             const sk = S.skin;
             const opts = { name: etName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
-            const key = JSON.stringify([sk.keys, opts]);
+            const key = JSON.stringify([sk.keys, opts.upscroll, opts.swap23]);
             // sk.rec is replaced once a key mode's files are read, also after every save into the skin
-            if (S.et.key === key && S.et.rec === sk.rec) return;
+            if (S.et.key === key && S.et.rec === sk.rec) {
+                if (S.et.result) etternaRename(S.et.result, opts.name);
+                return;
+            }
             const id = S.et.id + 1;
             Object.assign(S.et, { id, key, rec: sk.rec, result: null, osu: null, error: '' });
             let result = null, osu = null, error = '';
