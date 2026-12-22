@@ -1982,7 +1982,7 @@
             show('sideRow', !!sk && S.mode === 'make');
             $('sideUp').checked = !S.skinPressed;
             $('sideDown').checked = S.skinPressed;
-            show('centerRow', !!(sk && sk.rec));
+            show('centerRow', !!(sk && sk.rec) && S.mode !== 'restore');
             $('chkCenter').checked = S.skinCenter;
             $('selAspect').value = S.aspect;
             renderSet(d);
@@ -3182,7 +3182,7 @@
             setHtml($('barNote'), escapeHtml(msg && msg.level === 'err' ? msg.text : ignored));
             setHtml($('confirm'), pending ? confirmText(d, r, targets) : '');
 
-            show('apply', !!(sk && sk.rec) && !done && (toSkin || S.skinCenter));
+            show('apply', toSkin && !done);
             if (sk && sk.rec) {
                 const counts = sk.ini.keyCounts();
                 $('applySummary').textContent = `Apply to: ${targets.length ? modeNames(targets) : 'nothing'}`;
