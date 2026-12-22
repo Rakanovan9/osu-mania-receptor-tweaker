@@ -78,7 +78,7 @@ def main():
         width=1200,
         height=900,
         min_size=(760, 600),
-        background_color="#E4E4E4",
+        background_color="#1B1B1F",
     )
     # Serve the page over a local http server so canvas pixel reads and fetch behave
     # exactly as in a browser; private_mode=False keeps settings between launches.

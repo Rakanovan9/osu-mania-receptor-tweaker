@@ -22,6 +22,7 @@ class FakeCanvas {
         };
         return new Proxy(own, { get: (t, k) => t[k] ?? (() => ({ addColorStop() {} })), set: () => true });
     }
+    toDataURL() { return 'data:,'; } // thumbnails
     // "PNG" bytes here: width, height (16-bit) and raw RGBA; fakeImage below reads them back
     toBlob(done) { done(new Blob([new Uint16Array([this.w, this.h]), this.pixels().data])); }
 }

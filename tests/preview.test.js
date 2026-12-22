@@ -21,17 +21,17 @@ async function openSkin4k() {
 }
 const size = bytes => [...new Uint16Array(bytes.buffer.slice(0, 4))];
 
-test('Convert names exactly the changed settings that a skin save does not use', async () => {
+test('Tweak names exactly the changed settings that a skin save does not use', async () => {
     const { run } = await openSkin4k();
     const note = () => { run('update()'); return run('skinIgnoredNote(S.data.convert)'); };
     assert.equal(note(), '');
     run('Object.assign(S.data.convert, { offset: 5, keepOverflow: false, oneDir: S.data.convert.srcDir })');
     assert.equal(note(), '');
     run("S.data.convert.oneDir = 'left'");
-    assert.equal(note(), 'Rotation only affects the loaded image (3. Save), not the skin.');
-    assert.ok(run("$('skinBody').innerHTML").includes(note()));
+    assert.equal(note(), 'Rotation only affects the loaded image (Export one file), not the skin.');
+    assert.ok(run("$('barNote').innerHTML").includes(note()));
     run("Object.assign(S.data.convert, { crop: 'center', scale: '2x', width: 'note' })");
-    assert.equal(note(), 'Rotation, Crop, Input resolution and Output width only affect the loaded image (3. Save), not the skin.');
+    assert.equal(note(), 'Rotation, Crop, Input resolution and Output width only affect the loaded image (Export one file), not the skin.');
 });
 
 test('the in-game preview shows each column its own file, at the size Convert saves', async () => {
