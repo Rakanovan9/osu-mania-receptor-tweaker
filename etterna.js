@@ -367,6 +367,7 @@ async function etternaSkin(sk, keys, opts = {}) {
             // Where the body starts and stops, in Etterna units from the head's / tail's center toward the tail
             headOffset: offset(middle),
             tailOffset: offset(middle - hidden),
+            noteH: noteH / ETTERNA_W, // in lanes
             stretched
         };
     });
