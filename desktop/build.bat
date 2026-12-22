@@ -15,6 +15,7 @@ if not exist ".venv\Scripts\python.exe" (
     --icon "%CD%\icons\icon.ico" ^
     --distpath dist --workpath build --specpath build ^
     --add-data "%CD%\index.html;web" ^
+    --add-data "%CD%\etterna.js;web" ^
     --add-data "%CD%\manifest.webmanifest;web" ^
     --add-data "%CD%\sw.js;web" ^
     --add-data "%CD%\icons;web\icons" ^

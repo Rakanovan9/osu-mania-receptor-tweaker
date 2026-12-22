@@ -4,350 +4,657 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>osu!mania Receptor Fixer</title>
-    <meta name="description" content="Restore, make and convert osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
-    <meta name="theme-color" content="#d4d4d4">
+    <meta name="description" content="Restore, make and tweak osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
+    <meta name="theme-color" content="#242429">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <script src="vendor/jszip.min.js" defer></script>
+    <script src="etterna.js" defer></script>
     <style>
+        :root {
+            color-scheme: dark;
+            --page: #1b1b1f;
+            --panel: #242429;
+            --bar: #2e2e36;
+            --field: #0c0c0e;
+            --input: #141417;
+            --button: #34343c;
+            --line: #50505c;
+            --line-quiet: #3b3b45;
+            --text: #fff;
+            --text-body: #ececf0;
+            --muted: #b4b4c0;
+            --muted-quiet: #a4a4b0;
+            --accent: #ff66aa;
+            --on-accent: #1b1b1f;
+            --link: #ff8cc0;
+            --hp: #38bdf8;
+            --note: #fbbf24;
+            --error: #ff8a8a;
+            --radius: 6px;
+            --radius-large: 8px;
+        }
         * { box-sizing: border-box; }
-        html, body { margin: 0; }
+        html, body { margin: 0; height: 100%; }
         body {
-            font: 13px/1.45 "Segoe UI", Tahoma, Verdana, Arial, sans-serif;
-            background: #e4e4e4;
-            color: #222;
+            font: 14px/1.45 "Segoe UI", Tahoma, Verdana, Arial, sans-serif;
+            background: var(--page);
+            color: var(--text-body);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
         }
-        code, .mono, input[type="number"] {
-            font-family: Consolas, "Courier New", monospace;
-        }
-        .link {
-            color: #1a4f9c;
-            text-decoration: underline;
-            background: none;
-            border: 0;
-            padding: 0;
-            font: inherit;
-            cursor: pointer;
-        }
-        h1 { font-size: 16px; margin: 0; }
-        p { margin: 4px 0; }
+        code, .mono, input[type="number"] { font-family: Consolas, "Courier New", monospace; }
+        h1, h2, p { margin: 0; }
+        h2 { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
         .hidden { display: none !important; }
+        .hint, .muted { color: var(--muted); font-size: 13px; }
+        .sub { font-weight: 600; color: var(--text); margin-bottom: 4px; }
 
-        /* Header & tabs */
-        .topbar { background: #d4d4d4; border-bottom: 1px solid #a8a8a8; }
-        .topbar-inner { max-width: 1100px; margin: 0 auto; padding: 8px 12px 0; }
-        .subtitle { color: #555; font-size: 12px; margin: 1px 0 8px; }
-        .tabs { display: flex; gap: 2px; flex-wrap: wrap; }
-        .tab {
-            font: inherit;
-            padding: 4px 14px;
-            border: 1px solid #a8a8a8;
-            border-bottom: 0;
-            background: #c8c8c8;
-            color: #333;
-            cursor: pointer;
-            margin-bottom: -1px;
-        }
-        .tab.active { background: #e4e4e4; font-weight: bold; color: #000; padding-bottom: 5px; }
-
-        /* Layout */
-        .page {
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: 12px;
-            display: grid;
-            grid-template-columns: 300px minmax(0, 1fr);
-            gap: 12px;
-            align-items: start;
-        }
-        .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-        @media (max-width: 800px) {
-            .page { grid-template-columns: minmax(0, 1fr); }
-        }
-
-        fieldset {
-            margin: 0;
-            border: 1px solid #a8a8a8;
-            background: #f4f4f4;
-            padding: 6px 10px 10px;
-            min-width: 0;
-        }
-        legend { font-weight: bold; padding: 0 4px; }
-        .hint { color: #666; font-size: 12px; }
-        .sub { font-weight: bold; margin: 6px 0 2px; }
-
-        .field {
-            display: grid;
-            grid-template-columns: 1fr auto 70px;
-            align-items: center;
-            column-gap: 6px;
-            margin: 4px 0;
-        }
-        .field .unit { color: #555; font-size: 12px; white-space: nowrap; }
-        input[type="text"] {
-            font: 13px Consolas, "Courier New", monospace;
-            padding: 1px 4px;
-            border: 1px solid #8f8f8f;
-            background: #fff;
-            min-width: 0;
-        }
-        input.fname { width: 100%; }
-        .fname-cell { display: flex; align-items: center; gap: 2px; }
-        .fname-cell .ext { color: #666; white-space: nowrap; }
-        input[type="number"] {
-            width: 72px;
-            font-size: 13px;
-            padding: 1px 3px;
-            border: 1px solid #8f8f8f;
-            background: #fff;
-            text-align: right;
-        }
-
-        details.adv { border: 1px solid #a8a8a8; background: #f4f4f4; padding: 4px 10px; }
-        details.adv summary { cursor: pointer; font-weight: bold; padding: 2px 0; }
-        details.adv[open] summary { margin-bottom: 4px; }
-        .opt-group { margin: 6px 0 8px; }
-
+        /* Controls */
+        button, select, input { font: inherit; color: inherit; }
+        button, select, summary, input[type="checkbox"], input[type="radio"], input[type="color"] { cursor: pointer; }
+        button:disabled, select:disabled, input:disabled { cursor: default; opacity: 0.55; }
         .btn {
-            font: inherit;
-            padding: 3px 10px;
-            border: 1px solid #8a8a8a;
-            border-radius: 2px;
-            background: linear-gradient(#fbfbfb, #dedede);
-            color: #111;
-            cursor: pointer;
+            display: inline-block;
+            padding: 7px 16px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: var(--button);
+            color: var(--text);
+            white-space: nowrap;
         }
-        .btn:hover { background: linear-gradient(#ffffff, #e8e8e8); }
-        .btn:active { background: #c9d6e6; border-color: #5a7aa5; }
-        .btn:disabled { color: #999; cursor: default; background: #eee; }
-        .btn-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-        select { font: inherit; }
+        .btn:hover:not(:disabled) { border-color: var(--muted-quiet); }
+        .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+        .btn.primary:hover:not(:disabled) { background: var(--link); }
+        .link { background: none; border: 0; padding: 0; color: var(--link); font-weight: 600; cursor: pointer; }
+        .link:hover { text-decoration: underline; }
+        select, input[type="text"], input[type="number"] {
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: var(--input);
+            padding: 4px 8px;
+            min-width: 0;
+        }
+        input[type="number"] { width: 72px; height: 32px; text-align: right; }
+        input[type="color"] { width: 72px; height: 32px; padding: 2px; background: var(--input); border: 1px solid var(--line); border-radius: var(--radius); }
+        input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+        input[role="switch"] {
+            appearance: none;
+            flex: none;
+            position: relative;
+            width: 36px;
+            height: 20px;
+            margin: 0;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--input);
+        }
+        input[role="switch"]::after {
+            content: "";
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--muted);
+            transition: left 0.15s;
+        }
+        input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+        input[role="switch"]:checked::after { left: 19px; background: var(--on-accent); }
+        :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+        summary { list-style: none; }
+        summary::-webkit-details-marker { display: none; }
 
-        .choice { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0; cursor: pointer; }
-        .choice input { margin-top: 2px; }
+        /* Top bar */
+        .topbar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px 24px;
+            min-height: 56px;
+            padding: 8px 24px;
+            background: var(--panel);
+        }
+        h1 { font-size: 16px; }
+        .brand { background: none; border: 0; padding: 0; font-weight: 600; color: var(--text); white-space: nowrap; }
+        .tabs { display: flex; gap: 8px; }
+        .tab { padding: 7px 16px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
+        .tab:hover { color: var(--text); }
+        .tab.active, .views button[aria-pressed="true"] { background: var(--line-quiet); color: var(--text); font-weight: 600; }
+        .skinctl { display: flex; align-items: center; gap: 16px; margin-left: auto; min-width: 0; }
+        #skinName { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+        #selSkinKeys { padding: 7px 8px; background: var(--button); field-sizing: content; min-width: 72px; max-width: 200px; }
 
-        .msg { border: 1px solid; padding: 6px 8px; }
-        .msg.ok   { background: #eef5e6; border-color: #9cbf79; }
-        .msg.warn { background: #fdf6d8; border-color: #cfae4a; }
-        .msg.err  { background: #f9e6e6; border-color: #c97b7b; }
-        .msg.info { background: #e9f0f8; border-color: #8eabcf; }
-        .msg .btn { margin-top: 5px; }
+        /* Start screen */
+        .start { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px; }
+        .start-inner { margin: auto; width: 100%; max-width: 960px; display: grid; grid-template-columns: minmax(0, 512fr) minmax(0, 408fr); gap: 40px; align-items: center; }
+        .start h2 { font-size: 24px; margin-bottom: 8px; }
+        .start .card { background: var(--panel); border-radius: var(--radius-large); padding: 32px; }
+        .start svg { display: block; width: 100%; height: auto; border-radius: var(--radius); background: var(--field); margin-bottom: 24px; }
+        .start .card p { color: var(--muted); margin-bottom: 20px; }
+        .start .note { color: var(--muted-quiet); font-size: 13px; margin-top: 24px; }
+        .start-pick { display: flex; flex-direction: column; gap: 12px; }
+        .start-pick > p { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+        .pick {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 4px 16px;
+            padding: 20px 24px;
+            text-align: left;
+            border: 1px solid var(--line);
+            border-radius: var(--radius-large);
+            background: var(--panel);
+        }
+        .pick:hover { border-color: var(--accent); }
+        .pick b { color: var(--text); font-size: 16px; font-weight: 600; }
+        .pick span { grid-column: 1; color: var(--muted); }
+        .pick::after { content: "›"; grid-column: 2; grid-row: 1 / span 2; color: var(--link); font-size: 22px; }
 
-        table.data { border-collapse: collapse; width: 100%; background: #fff; }
-        table.data th, table.data td { border: 1px solid #bdbdbd; padding: 3px 6px; text-align: left; }
-        table.data th { background: #e2e2e2; }
-        #skinBody table.data td { word-break: break-all; font-size: 11px; }
-        table.data td.r { text-align: right; width: 1%; white-space: nowrap; }
+        /* Working screen */
+        .work { flex: 1; min-height: 0; display: flex; }
+        .panel { flex: none; width: 320px; overflow-y: auto; background: var(--panel); padding: 24px; }
+        .panel section, #toolPanel, #etPanel { display: flex; flex-direction: column; }
+        #toolPanel { gap: 24px; }
+        .panel section { gap: 8px; }
+        .panel h2 { margin: 0; }
+        .stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 16px 24px; display: flex; flex-direction: column; gap: 12px; }
 
-        .viewport { position: relative; background: #2b2b2b; border: 1px solid #777; padding: 6px; height: 360px; overflow: hidden; }
-        .panel-cap { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
-        .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-        @media (max-width: 600px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
-        .swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid #555; margin: 0 3px 0 8px; vertical-align: -1px; }
-        .swatch:first-child { margin-left: 0; }
+        .field { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px; align-items: center; column-gap: 12px; }
+        .field + .field { margin-top: 8px; }
+        .field .unit { color: var(--muted-quiet); font-size: 13px; white-space: nowrap; }
+        .field select, .field input[type="color"] { grid-column: 2 / -1; justify-self: end; }
+        .choice { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; cursor: pointer; }
+        .choice input { margin-top: 3px; flex: none; }
+        .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .switch-row label { cursor: pointer; color: var(--text); display: block; }
+        .switch-row .hint { display: block; }
+        .switch-row select { padding: 0 4px; font-size: 13px; }
+        .reveal { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+        .reveal:empty { display: none; }
+        .reveal > .field + .field { margin-top: 0; }
+        #switchSec { gap: 20px; }
+        #valSec > div:not(:has(*)), #switchSec > div:not(:has(*)), #guessBox:empty { display: none; }
 
-        .dropzone { border: 2px dashed #9a9a9a; background: #fff; padding: 14px 8px; text-align: center; cursor: pointer; }
-        .dropzone:focus { outline: 1px dotted #000; }
-        .dropzone.active { border-color: #3a6fb0; background: #e9f0f8; }
-        .dropzone:focus-visible, .tab:focus-visible, .btn:focus-visible, .link:focus-visible { outline: 2px solid #1a4f9c; outline-offset: 2px; }
+        .thumbs { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 8px; }
+        .thumb {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            aspect-ratio: 1;
+            padding: 6px;
+            border: 1px solid var(--line-quiet);
+            border-radius: var(--radius);
+            background: var(--input);
+            overflow: hidden;
+        }
+        .thumb img { max-width: 100%; max-height: 100%; }
+        button.thumb[aria-pressed="true"] { border: 2px solid var(--accent); padding: 5px; }
+        .thumb.missing { border-style: dashed; color: var(--muted-quiet); font-size: 11px; padding: 0; }
+        .chip { border: 1px solid var(--line); border-radius: var(--radius); background: var(--input); padding: 0 8px; font-size: 13px; }
+        .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+        .fileinfo { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; overflow-wrap: anywhere; }
+
+        .imgrow { display: flex; align-items: center; gap: 16px; }
+        .imgrow .thumb { flex: none; width: 62px; height: 62px; }
+        .imgrow .meta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .imgrow .meta span { display: block; }
+        .dropzone { border: 1px dashed var(--line); border-radius: var(--radius-large); background: var(--input); padding: 16px 12px; text-align: center; cursor: pointer; }
+        .dropzone:hover, body.dragging .dropzone { border-color: var(--accent); }
+        body.dragging { outline: 2px dashed var(--accent); outline-offset: -4px; }
+        fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+        #sideRow { display: flex; gap: 0 16px; flex-wrap: wrap; }
+        #sideRow legend { padding: 0; font-size: 13px; color: var(--muted); }
+
+        .setdirs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+        .setdirs label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .setdirs select { padding: 0 2px; font-size: 12px; }
+
+        #oldBox > summary { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+        #oldBox[open] > summary { margin-bottom: 12px; }
+        #oldBox.plain > summary { display: none; }
+        #oldBox h2, #newGroup h2 { margin-bottom: 8px; }
+        #guessBox { margin-top: 8px; font-size: 13px; color: var(--muted); }
+
+        #advanced > summary { color: var(--link); font-weight: 600; }
+        #advanced > summary::after { content: " ▾"; }
+        #advanced[open] > summary::after { content: " ▴"; }
+        #advanced[open] > summary { margin-bottom: 16px; }
+        #advancedBody { display: flex; flex-direction: column; gap: 16px; }
+        #advancedBody .field { grid-template-columns: minmax(0, 1fr) auto; }
+        #advancedBody .field select { grid-column: 2; }
+
+        #etPanel { gap: 16px; }
+        #etPanel label[for="inEtName"] { display: block; margin-bottom: 4px; }
+        #etPanel input[type="text"] { width: 100%; padding: 6px 12px; }
+        #etPanel h2 { margin-top: 16px; }
+        #etPanel h2:first-child { margin-top: 0; }
+        #etNotes { color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+
+        /* Preview */
+        .views { display: flex; gap: 8px; }
+        .views button { padding: 7px 16px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
+        .msg { border-left: 3px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 8px 12px; font-size: 13px; }
+        .msg.warn { border-color: var(--note); }
+        .msg.err { border-color: var(--error); }
+        .msg .btn { margin-top: 8px; }
+        /* Informative text is read out, but only shown in the file view */
+        .stage[data-view="game"] .msg:is(.ok, .info):not(.show) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+        #gameBox, #etBox { flex: 1; min-height: 300px; display: flex; flex-direction: column; gap: 8px; }
+        .stage:not([data-view="game"]) #gameBox,
+        .stage:not([data-view="file"]) #fileBox,
+        .stage:not([data-view="etterna"]) :is(#etBox, #etMsg),
+        .stage[data-view="etterna"] :is(.views, #notice),
+        .stage[data-view="file"].restore .views { display: none; }
+        .viewport { position: relative; overflow: hidden; }
+        #gameBox .viewport, #etBox .viewport { flex: 1; min-height: 240px; }
+        .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted-quiet); }
+        .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--line); margin-right: 6px; vertical-align: -1px; }
+        .swatch.noteat { border: 2px solid var(--note); background: rgba(251, 191, 36, 0.2); }
+        .swatch.hpline { height: 2px; border: 0; background: var(--hp); vertical-align: 3px; }
+        .swatch.coverat { background: #000; border: 1px dashed var(--muted-quiet); }
+
+        #fileBox { display: flex; flex-direction: column; gap: 12px; }
+        .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .grid2 .viewport { height: 340px; background: var(--field); border-radius: var(--radius); }
+        .panel-cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 4px; }
+        .panel-cap select { padding: 1px 4px; font-size: 13px; margin-left: 4px; }
+        #legend .swatch { margin: 0 4px 0 12px; }
+        #legend .swatch:first-child { margin-left: 0; }
+        .names { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+        .names .hint { grid-column: 1 / -1; }
+        table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+        table.data th, table.data td { border: 1px solid var(--line-quiet); padding: 4px 8px; text-align: left; }
+        table.data th { background: var(--panel); font-weight: 600; }
+        table.data td.r { width: 1%; white-space: nowrap; }
+        table.data .btn { padding: 2px 12px; }
+        .fname-cell { display: flex; align-items: center; gap: 4px; }
+        .fname-cell input { width: 100%; }
+        .fname-cell .ext { color: var(--muted); white-space: nowrap; }
+
+        #etMsg { margin: auto; max-width: 420px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+        #etMsg:empty { display: none; }
+
+        /* Save bar */
+        .savebar { flex: none; background: var(--bar); padding: 0 24px; }
+        #barNote, #confirm { font-size: 13px; max-height: 40vh; overflow: auto; }
+        #barNote:not(:empty), #confirm:not(:empty) { padding: 12px 0 0; }
+        #barNote { color: var(--note); }
+        #barNote.err { color: var(--error); }
+        .barrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 72px; padding: 12px 0; }
+        #barText { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+        #barText b { display: block; color: var(--text); font-weight: 600; }
+        #barText span { display: block; color: var(--muted); font-size: 13px; }
+        #barActions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
+        #apply { position: relative; }
+        #apply > summary::after { content: " ▾"; }
+        #applyList {
+            position: absolute;
+            right: 0;
+            bottom: calc(100% + 8px);
+            z-index: 20;
+            display: grid;
+            grid-template-columns: repeat(2, max-content);
+            gap: 0 24px;
+            padding: 12px 16px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius-large);
+            background: var(--panel);
+        }
+        #apply:not([open]) #applyList { display: none; }
 
         #toast {
-            position: fixed; right: 12px; bottom: 12px;
-            background: #ffffe1; border: 1px solid #888; padding: 5px 10px; font-size: 12px;
-            box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.25);
-            opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 50;
+            position: fixed;
+            right: 24px;
+            bottom: 88px;
+            background: var(--button);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            color: var(--text);
+            padding: 8px 12px;
+            font-size: 13px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 50;
         }
         #toast.show { opacity: 1; }
-        footer { text-align: center; color: #666; font-size: 11px; padding: 4px 12px 14px; }
+
+        @media (max-width: 899px) {
+            .topbar { gap: 8px 16px; padding: 8px 16px; }
+            .tabs { gap: 4px; }
+            .tab { padding: 7px 10px; }
+            .skinctl { gap: 12px; }
+            #skinName { max-width: 120px; }
+            .panel { width: 288px; padding: 16px; }
+            .stage { padding: 12px 16px; }
+            .grid2 .viewport { height: 260px; }
+            .savebar { padding: 0 16px; }
+            .start-inner { gap: 24px; }
+            .start .card { padding: 24px; }
+            .pick { padding: 12px 16px; }
+        }
+        @media (max-width: 699px) {
+            .work { flex-direction: column; overflow: auto; }
+            .panel { width: auto; overflow: visible; }
+            .stage { flex: none; overflow: visible; }
+            #gameBox, #etBox { flex: none; height: 440px; }
+            .grid2, .start-inner { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
     </style>
 </head>
 <body>
 
-    <div class="topbar">
-        <div class="topbar-inner">
-            <h1>osu!mania Receptor Fixer</h1>
-            <div class="subtitle">Fix receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.</div>
-            <div class="tabs" id="tabs" role="tablist" aria-label="Tool">
-                <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')">Restore</button>
-                <button class="tab" role="tab" id="tab-make" onclick="setMode('make')">Make</button>
-                <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')">Convert</button>
+    <header class="topbar">
+        <h1><button class="brand" onclick="goStart()" title="Start screen">Receptor Fixer</button></h1>
+        <div class="tabs" id="tabs" role="tablist" aria-label="Tool">
+            <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')" title="Move a receptor to new skin.ini values, for example HitPosition 467 → 432">Tweak</button>
+            <button class="tab" role="tab" id="tab-make" onclick="setMode('make')" title="Turn a square image into a receptor for your ColumnWidth and HitPosition">Make</button>
+            <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')" title="Turn a skin's receptor back into a square image">Restore</button>
+            <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">Etterna</button>
+        </div>
+        <div class="skinctl">
+            <span id="skinName"></span>
+            <select id="selSkinKeys" aria-label="Key mode" class="hidden"></select>
+            <button class="link" id="btnSkin" onclick="skinButton()">Open skin folder</button>
+        </div>
+    </header>
+
+    <main class="start" id="start">
+        <div class="start-inner">
+            <div>
+                <div class="card">
+                    <svg viewBox="0 0 448 204" aria-hidden="true">
+                        <path d="M112 0V204M224 0V204M336 0V204" stroke="#3b3b45"/>
+                        <defs><path id="arrow" d="M0-46 46 0 30 16 12-2V47H-12V-2L-30 16-46 0Z" fill="none" stroke="#a8a8a8" stroke-width="8" stroke-linejoin="round"/></defs>
+                        <use href="#arrow" transform="translate(56 108) rotate(-90)"/>
+                        <use href="#arrow" transform="translate(168 108)"/>
+                        <use href="#arrow" transform="translate(280 108) rotate(180)"/>
+                        <use href="#arrow" transform="translate(392 108) rotate(90)"/>
+                        <path d="M0 165H448" stroke="#38bdf8" stroke-width="2"/>
+                    </svg>
+                    <h2>Open a whole skin</h2>
+                    <p>Tweak every receptor to a new ColumnWidth and HitPosition, or turn the skin into an Etterna noteskin.</p>
+                    <button class="btn primary" onclick="openSkin()">Open skin folder</button>
+                </div>
+                <div class="note">Everything stays on this computer.</div>
+            </div>
+            <div class="start-pick">
+                <h2>Or work on one image</h2>
+                <p>Pick what you need, or drop a PNG anywhere on this page.</p>
+                <button class="pick" onclick="startTool('convert')"><b>Tweak</b><span>Move a receptor to new skin.ini values, for example HitPosition 467 to 432.</span></button>
+                <button class="pick" onclick="startTool('make')"><b>Make</b><span>Turn a square image into a receptor, or a full arrow set.</span></button>
+                <button class="pick" onclick="startTool('restore')"><b>Restore</b><span>Turn a skin's receptor back into a square image you can edit.</span></button>
             </div>
         </div>
-    </div>
+    </main>
 
-    <main class="page">
-        <section class="col">
-            <div class="msg info" id="modeDesc"></div>
+    <input type="file" id="fileInput" accept="image/png,image/webp,image/jpeg" multiple class="hidden" onchange="onFileInput(event)">
+    <input type="file" id="setInput" accept="image/png,image/webp" multiple class="hidden" onchange="onSetInput(event)">
 
-            <fieldset id="skinBox">
-                <legend>Skin folder <span class="hint">(optional)</span></legend>
-                <div class="btn-row">
-                    <button class="btn" onclick="openSkin()">Open skin folder…</button>
-                    <span id="skinName" class="mono"></span>
-                    <span id="skinKeysWrap" class="hidden"><label for="selSkinKeys">Key mode</label> <select id="selSkinKeys"></select></span>
-                </div>
-                <div id="skinBody"></div>
-            </fieldset>
+    <main class="work hidden" id="work">
+        <div class="panel" id="panel">
+            <div id="toolPanel">
+                <section id="recSec" aria-labelledby="recTitle">
+                    <h2 id="recTitle">Receptors</h2>
+                    <div id="receptors" class="reveal"></div>
+                    <div id="recReplace"><button class="link" onclick="$('fileInput').click()">Use another image…</button></div>
+                </section>
 
-            <fieldset>
-                <legend>1. Image</legend>
-                <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Open image"
-                     onclick="$('fileInput').click()"
-                     onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('fileInput').click(); }">
-                    Drop a PNG here, click to browse,<br>or paste with Ctrl+V.
-                    <div class="hint" id="multiHint">Several at once: the first is worked on, the rest help estimate skin.ini values.</div>
-                </div>
-                <input type="file" id="fileInput" accept="image/png,image/webp,image/jpeg" multiple class="hidden" onchange="onFileInput(event)">
-                <p id="fileStatus" class="hint">No image loaded.</p>
-                <button id="btnRemove" class="link hidden" onclick="removeImage()">Remove image</button>
-            </fieldset>
-
-            <fieldset>
-                <legend>2. skin.ini values</legend>
-                <div class="sub" id="oldLabel">skin.ini of the PNG</div>
-                <div class="field">
-                    <label for="inCW">ColumnWidth</label>
-                    <input type="number" id="inCW" min="1" max="400" step="any" placeholder="auto">
-                    <span class="unit" id="hintCW"></span>
-                </div>
-                <div class="field">
-                    <label for="inHP">HitPosition</label>
-                    <input type="number" id="inHP" min="0" max="480" step="any" placeholder="auto">
-                    <span class="unit" id="hintHP"></span>
-                </div>
-                <div class="field" id="sourceRow">
-                    <label for="selSource" title="Which ColumnWidth / HitPosition the images were made for">Use</label>
-                    <select id="selSource" style="grid-column: 2 / -1">
-                        <option value="auto">Auto: skin.ini unless it doesn't fit the art</option>
-                        <option value="ini">Always these skin.ini values</option>
-                        <option value="image">Always the estimate</option>
-                    </select>
-                </div>
-                <div id="guessBox" class="msg info hidden" style="margin-top:6px"></div>
-                <input type="file" id="setInput" accept="image/png,image/webp" multiple class="hidden" onchange="onSetInput(event)">
-                <div id="newGroup">
-                    <div class="sub">New skin.ini</div>
-                    <div class="field">
-                        <label for="inNCW">ColumnWidth</label>
-                        <input type="number" id="inNCW" min="1" max="400" step="any">
-                        <span class="unit" id="hintNCW"></span>
+                <section id="imageSec" aria-labelledby="imageTitle">
+                    <h2 id="imageTitle">Image</h2>
+                    <div id="imageRow" class="imgrow">
+                        <span class="thumb"><img id="imageThumb" alt=""></span>
+                        <span class="meta"><span id="imageName"></span><span id="imageSize" class="muted"></span></span>
+                        <button class="link" onclick="$('fileInput').click()">Replace</button>
                     </div>
-                    <div class="field">
-                        <label for="inNHP">HitPosition</label>
-                        <input type="number" id="inNHP" min="0" max="480" step="any">
-                        <span class="unit" id="hintNHP"></span>
+                    <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Open image"
+                         onclick="$('fileInput').click()"
+                         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('fileInput').click(); }">
+                        Drop a PNG here, click to browse,<br>or paste with Ctrl+V.
+                        <div class="hint" id="multiHint">Several at once: the first is worked on, the rest help estimate skin.ini values.</div>
                     </div>
-                </div>
-                <div id="offsetGroup">
-                    <div class="field">
-                        <label for="inOff">Receptor offset</label>
-                        <input type="number" id="inOff" min="-300" max="300" step="1">
-                        <span class="unit">px, + = up</span>
-                    </div>
-                    <div class="hint">Moves the receptor above (+) or below (−) the HitPosition line. In 1x pixels; doubled for @2x.</div>
-                </div>
-            </fieldset>
+                    <fieldset id="sideRow">
+                        <legend>Save into the skin as</legend>
+                        <label class="choice"><input type="radio" name="skinSide" id="sideUp"> Unpressed (KeyImage)</label>
+                        <label class="choice"><input type="radio" name="skinSide" id="sideDown"> Pressed (KeyImageD)</label>
+                    </fieldset>
+                </section>
 
-            <fieldset id="rotGroup">
-                <legend>Rotation (for arrows)</legend>
-                <div class="field">
-                    <label for="selSrcDir">Arrow in the image points</label>
-                    <select id="selSrcDir" style="grid-column: 2 / -1"><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select>
-                </div>
-                <label class="choice"><input type="radio" name="rotMode" value="one">
-                    <span>One file, pointing
-                        <select id="selOneDir" aria-label="Direction of the one file"><option value="same">as it is</option><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select></span></label>
-                <label class="choice"><input type="radio" name="rotMode" value="set">
-                    <span>Set of <select id="selSetKeys" title="Number of keys" aria-label="Number of keys"></select> keys, one file per key <span class="hint">(uses note-size width so all directions match)</span></span></label>
-                <label class="choice" id="fitOutlineRow"><input type="checkbox" id="chkFit">
-                    <span>Take proportions from the arrow's outline <span class="hint">(recommended: keeps pressed and unpressed sets identical even if the current ColumnWidth is a bit off)</span></span></label>
-                <div id="setDirsRow" class="btn-row" style="margin-left:22px">
-                    <span class="hint">Key 1 →</span>
-                    <span id="setDirs"></span>
-                </div>
-            </fieldset>
-
-            <fieldset id="coverGroup">
-                <legend>Lane cover <span class="hint">(mania-stage-bottom)</span></legend>
-                <label class="choice"><input type="checkbox" id="chkCover">
-                    <span>Cover the lanes <span class="hint">(only as wide as the columns)</span></span></label>
-                <div id="coverOpts">
-                    <div class="field">
-                        <label for="inCoverFrom">From</label>
-                        <input type="number" id="inCoverFrom" min="0" max="480" step="any">
-                        <span class="unit">0 = top</span>
+                <section id="valSec" aria-label="skin.ini values">
+                    <div id="newGroup">
+                        <h2>New values</h2>
+                        <div class="field">
+                            <label for="inNCW">ColumnWidth</label>
+                            <span class="unit" id="hintNCW"></span>
+                            <input type="number" id="inNCW" min="1" max="400" step="any">
+                        </div>
+                        <div class="field">
+                            <label for="inNHP">HitPosition</label>
+                            <span class="unit" id="hintNHP"></span>
+                            <input type="number" id="inNHP" min="0" max="480" step="any">
+                        </div>
                     </div>
-                    <div class="field">
-                        <label for="inCoverTo">To</label>
-                        <input type="number" id="inCoverTo" min="0" max="480" step="any">
-                        <span class="unit">480 = bottom</span>
+                    <div id="offTweak"></div>
+                    <details id="oldBox">
+                        <summary><span id="oldText"></span><span class="link">Change</span></summary>
+                        <h2 id="oldTitle">skin.ini values</h2>
+                        <div class="field">
+                            <label for="inCW">ColumnWidth</label>
+                            <span class="unit" id="hintCW"></span>
+                            <input type="number" id="inCW" min="1" max="400" step="any" placeholder="auto">
+                        </div>
+                        <div class="field">
+                            <label for="inHP">HitPosition</label>
+                            <span class="unit" id="hintHP"></span>
+                            <input type="number" id="inHP" min="0" max="480" step="any" placeholder="auto">
+                        </div>
+                        <div id="guessBox"></div>
+                    </details>
+                    <div id="offMake">
+                        <div id="offsetGroup" class="field" title="Moves the receptor above (+) or below (−) the HitPosition line. In 1x pixels; doubled for @2x.">
+                            <label for="inOff">Receptor offset</label>
+                            <span class="unit">px up</span>
+                            <input type="number" id="inOff" min="-300" max="300" step="1">
+                        </div>
                     </div>
-                    <div class="field">
-                        <label for="inCoverFade">Soft edge</label>
-                        <input type="number" id="inCoverFade" min="0" max="100" step="1">
-                        <span class="unit">% of cover</span>
+                </section>
+
+                <section id="switchSec" aria-label="Extras">
+                    <div id="setSlotMain"></div>
+                    <div id="centerRow">
+                        <div class="switch-row">
+                            <span><label for="chkCenter">Center the playfield</label>
+                                <span class="hint">For a <select id="selAspect" aria-label="Screen ratio"><option value="4:3">4:3</option><option value="5:4">5:4</option><option value="16:10">16:10</option><option value="16:9">16:9</option><option value="21:9">21:9</option></select> screen</span></span>
+                            <input type="checkbox" role="switch" id="chkCenter">
+                        </div>
+                        <div id="centerOpts" class="reveal"></div>
                     </div>
-                    <div class="field">
-                        <label for="inCoverAlpha">Opacity</label>
-                        <input type="number" id="inCoverAlpha" min="1" max="100" step="1">
-                        <span class="unit">%</span>
+                    <div id="coverGroup">
+                        <div class="switch-row">
+                            <span><label for="chkCover">Lane cover</label><span class="hint">Hide part of the lanes</span></span>
+                            <input type="checkbox" role="switch" id="chkCover">
+                        </div>
+                        <div id="coverOpts" class="reveal">
+                            <div class="field">
+                                <label for="inCoverFrom">From</label>
+                                <span class="unit">0 = top</span>
+                                <input type="number" id="inCoverFrom" min="0" max="480" step="any">
+                            </div>
+                            <div class="field">
+                                <label for="inCoverTo">To</label>
+                                <span class="unit">480 = bottom</span>
+                                <input type="number" id="inCoverTo" min="0" max="480" step="any">
+                            </div>
+                            <div class="field">
+                                <label for="inCoverFade">Soft edge</label>
+                                <span class="unit">% of cover</span>
+                                <input type="number" id="inCoverFade" min="0" max="100" step="1">
+                            </div>
+                            <div class="field">
+                                <label for="inCoverAlpha">Opacity</label>
+                                <span class="unit">%</span>
+                                <input type="number" id="inCoverAlpha" min="1" max="100" step="1">
+                            </div>
+                            <div class="field">
+                                <label for="inCoverColor">Color</label>
+                                <input type="color" id="inCoverColor">
+                            </div>
+                            <div class="hint" id="coverInfo"></div>
+                            <div><button class="btn" onclick="saveCover('1x')">Save 1x</button> <button class="btn" onclick="saveCover('2x')">Save @2x</button></div>
+                            <div id="coverSkin" class="reveal"></div>
+                        </div>
                     </div>
-                    <div class="field">
-                        <label for="inCoverColor">Color</label>
-                        <input type="color" id="inCoverColor">
-                        <span></span>
+                </section>
+
+                <details id="advanced">
+                    <summary id="moreSummary">More options</summary>
+                    <div id="advancedBody">
+                        <div id="setSlotMore">
+                            <div id="setBlock">
+                                <div class="switch-row">
+                                    <span><label for="chkSet">Arrow set</label><span class="hint" id="setSub"></span></span>
+                                    <input type="checkbox" role="switch" id="chkSet">
+                                </div>
+                                <div class="reveal">
+                                    <div class="field" id="srcRow">
+                                        <label for="selSrcDir">Arrow in the image points</label>
+                                        <select id="selSrcDir"><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select>
+                                    </div>
+                                    <div id="setOpts" class="reveal">
+                                        <div class="field">
+                                            <label for="selSetKeys">Number of keys</label>
+                                            <select id="selSetKeys"></select>
+                                        </div>
+                                        <div id="setDirs" class="setdirs"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="sub">Rotation</div>
+                            <div class="field">
+                                <label for="selOneDir">One file, pointing</label>
+                                <select id="selOneDir"><option value="same">as it is</option><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select>
+                            </div>
+                            <label class="choice" id="fitOutlineRow"><input type="checkbox" id="chkFit">
+                                <span>Take proportions from the arrow's outline <span class="hint">(recommended: keeps pressed and unpressed sets identical even if the current ColumnWidth is a bit off)</span></span></label>
+                        </div>
+
+                        <div id="cropGroup">
+                            <div class="sub">Crop</div>
+                            <label class="choice"><input type="radio" name="crop" value="strict">
+                                <span>From skin.ini values <span class="hint">(default)</span></span></label>
+                            <label class="choice" id="keepRow" style="margin-left:22px"><input type="checkbox" id="chkKeep">
+                                <span>Keep artwork drawn past the box <span class="hint">(osu! draws it anyway, so nothing is cut off)</span></span></label>
+                            <label class="choice"><input type="radio" name="crop" value="center">
+                                <span>Centered on the artwork <span class="hint">(for sprites placed by eye)</span></span></label>
+                            <label class="choice"><input type="radio" name="crop" value="bottom">
+                                <span>Bottom on the lowest visible pixel</span></label>
+                            <label class="choice" id="cropTightLabel"><input type="radio" name="crop" value="tight">
+                                <span>Visible pixels only <span class="hint">(result is not square)</span></span></label>
+                        </div>
+
+                        <div>
+                            <div class="sub">Input resolution</div>
+                            <label class="choice"><input type="radio" name="scale" value="auto"> Auto-detect</label>
+                            <label class="choice"><input type="radio" name="scale" value="1x"> 1x (×1.6)</label>
+                            <label class="choice"><input type="radio" name="scale" value="2x"> @2x (×3.2)</label>
+                            <div class="hint" id="detectText"></div>
+                        </div>
+
+                        <div>
+                            <div class="sub">Output width</div>
+                            <label class="choice"><input type="radio" name="width" value="image"> Same as the image</label>
+                            <label class="choice"><input type="radio" name="width" value="note"> Note size (ColumnWidth × 1.6 / 3.2)</label>
+                        </div>
+
+                        <div>
+                            <div class="field">
+                                <label for="selResize">Resizing</label>
+                                <select id="selResize">
+                                    <option value="sharp">Sharp (Lanczos)</option>
+                                    <option value="smooth">Smooth (browser)</option>
+                                    <option value="nearest">Pixel art (nearest)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="selSharpen">Sharpen</label>
+                                <select id="selSharpen">
+                                    <option value="0">Off</option>
+                                    <option value="0.4">Light</option>
+                                    <option value="0.8">Strong</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="sourceRow">
+                            <div class="sub"><label for="selSource">Old values to use</label></div>
+                            <select id="selSource" style="width:100%" title="Which ColumnWidth / HitPosition the images were made for">
+                                <option value="auto">Auto: skin.ini unless it doesn't fit the art</option>
+                                <option value="ini">Always these skin.ini values</option>
+                                <option value="image">Always the estimate</option>
+                            </select>
+                        </div>
+
+                        <div id="setImgsRow">
+                            <button class="link" onclick="$('setInput').click()">Add the skin's other receptor images</button>
+                            <div class="hint">Pressed, unpressed, 1x, @2x: one estimate for the whole set.</div>
+                            <div class="hint" id="setImgsCount"><span id="setImgsText"></span> <button class="link" onclick="clearSet()">Clear</button></div>
+                        </div>
+
+                        <label class="choice" id="skinIniRow"><input type="checkbox" id="chkSkinIni"> <span id="skinIniText"></span></label>
+
+                        <div><button id="btnRemove" class="link" onclick="removeImage()">Remove image</button></div>
                     </div>
-                    <div class="hint" id="coverInfo"></div>
-                    <div class="btn-row" style="margin-top:4px">
-                        <button class="btn" onclick="saveCover('1x')">Save 1x</button>
-                        <button class="btn" onclick="saveCover('2x')">Save @2x</button>
-                    </div>
-                    <div id="coverSkin"></div>
+                </details>
+            </div>
+
+            <div id="etPanel" class="hidden">
+                <h2>Etterna noteskin</h2>
+                <div>
+                    <label for="inEtName">Name</label>
+                    <input type="text" id="inEtName" spellcheck="false">
                 </div>
-            </fieldset>
-
-            <details class="adv" id="advanced">
-                <summary>Advanced options</summary>
-
-                <div class="opt-group">
-                    <div class="sub">Input resolution</div>
-                    <label class="choice"><input type="radio" name="scale" value="auto"> Auto-detect</label>
-                    <label class="choice"><input type="radio" name="scale" value="1x"> 1x (×1.6)</label>
-                    <label class="choice"><input type="radio" name="scale" value="2x"> @2x (×3.2)</label>
-                    <div class="hint" id="detectText"></div>
+                <div class="switch-row">
+                    <span><label for="chkEtDown">Notes fall down</label><span class="hint">Turn off for upscroll</span></span>
+                    <input type="checkbox" role="switch" id="chkEtDown">
                 </div>
-
-                <div class="opt-group" id="cropGroup">
-                    <div class="sub">Crop</div>
-                    <label class="choice"><input type="radio" name="crop" value="strict">
-                        <span>From skin.ini values <span class="hint">(default)</span></span></label>
-                    <label class="choice" id="keepRow" style="margin-left:22px"><input type="checkbox" id="chkKeep">
-                        <span>Keep artwork drawn past the box <span class="hint">(osu! draws it anyway, so nothing is cut off)</span></span></label>
-                    <label class="choice"><input type="radio" name="crop" value="center">
-                        <span>Centered on the artwork <span class="hint">(for sprites placed by eye)</span></span></label>
-                    <label class="choice"><input type="radio" name="crop" value="bottom">
-                        <span>Bottom on the lowest visible pixel</span></label>
-                    <label class="choice" id="cropTightLabel"><input type="radio" name="crop" value="tight">
-                        <span>Visible pixels only <span class="hint">(result is not square)</span></span></label>
+                <div class="switch-row" id="swapRow">
+                    <span><label for="chkEtSwap">Swap keys 2 and 3</label><span class="hint">Etterna uses left, down, up, right</span></span>
+                    <input type="checkbox" role="switch" id="chkEtSwap">
                 </div>
+                <h2>Not carried over</h2>
+                <div id="etNotes"></div>
+            </div>
+        </div>
 
-                <div class="opt-group">
-                    <div class="sub">Output width</div>
-                    <label class="choice"><input type="radio" name="width" value="image"> Same as the image</label>
-                    <label class="choice"><input type="radio" name="width" value="note"> Note size (ColumnWidth × 1.6 / 3.2)</label>
-                </div>
-            </details>
-        </section>
-
-        <section class="col">
+        <div class="stage" id="stage">
+            <div class="views" role="group" aria-label="Preview">
+                <button id="viewGame" onclick="setView('game')">In-game</button>
+                <button id="viewFile" onclick="setView('file')">Selected file</button>
+            </div>
             <div id="notice" class="msg info" role="status" aria-live="polite"></div>
 
-            <fieldset>
-                <legend>Preview</legend>
+            <div id="gameBox">
+                <div class="viewport"><canvas id="cvGame" role="img" aria-label="Preview of the receptor in game"></canvas></div>
+                <p class="legend" id="gameLegend">
+                    <span><span class="swatch noteat"></span>Note at HitPosition. The receptor should line up with it.</span>
+                    <span><span class="swatch hpline"></span>HitPosition</span>
+                    <span id="coverLegend"><span class="swatch coverat"></span>Lane cover</span>
+                </p>
+            </div>
+
+            <div id="fileBox">
                 <div class="grid2">
                     <div>
-                        <div class="panel-cap"><b>Before</b><span class="mono" id="capBefore"></span></div>
+                        <div class="panel-cap"><b>Before</b><span class="mono muted" id="capBefore"></span></div>
                         <div class="viewport"><canvas id="cvBefore" role="img" aria-label="Preview of the image before"></canvas></div>
                     </div>
                     <div>
@@ -355,67 +662,55 @@
                             <span><b>After</b>
                                 <select id="selPreview" title="Which output file to show" aria-label="Output file to show"></select>
                             </span>
-                            <span class="mono" id="capAfter"></span>
+                            <span class="mono muted" id="capAfter"></span>
                         </div>
                         <div class="viewport"><canvas id="cvAfter" role="img" aria-label="Preview of the result"></canvas></div>
                     </div>
                 </div>
                 <p class="hint" id="legend"></p>
-            </fieldset>
-
-            <fieldset id="gameBox">
-                <legend>In-game</legend>
-                <div class="viewport" style="height:160px"><canvas id="cvGame" role="img" aria-label="Preview of the receptor in game"></canvas></div>
-                <p class="hint">Drawn the way osu! shows a receptor: width stretched to ColumnWidth, height kept, bottom on the screen edge.
-                    <span class="swatch" style="background:#fbbf24"></span>a note at HitPosition (the receptor should line up with it)
-                    <span class="swatch" style="background:#38bdf8"></span>HitPosition line
-                    <span class="swatch" style="background:#f43f5e"></span>screen bottom
-                    <span id="coverLegend"><span class="swatch" style="background:#000; outline:1px dashed #aaa"></span>lane cover</span></p>
-            </fieldset>
-
-            <fieldset>
-                <legend>3. Save</legend>
-                <div class="btn-row" style="margin-bottom:6px">
-                    <label for="selResize">Resizing</label>
-                    <select id="selResize">
-                        <option value="sharp">Sharp (Lanczos)</option>
-                        <option value="smooth">Smooth (browser)</option>
-                        <option value="nearest">Pixel art (nearest)</option>
-                    </select>
-                    <label for="selSharpen" style="margin-left:10px">Sharpen</label>
-                    <select id="selSharpen">
-                        <option value="0">Off</option>
-                        <option value="0.4">Light</option>
-                        <option value="0.8">Strong</option>
-                    </select>
-                </div>
-                <div class="field" style="grid-template-columns: auto minmax(0, 1fr) auto">
+                <div class="names">
                     <label for="inPattern">File names</label>
-                    <input type="text" id="inPattern" placeholder="automatic" spellcheck="false">
+                    <input type="text" id="inPattern" class="mono" placeholder="automatic" spellcheck="false">
                     <button class="link" onclick="resetNames()">Reset</button>
-                </div>
-                <div class="hint" style="margin-bottom:6px">
-                    Pattern for all files, e.g. <code>mania-key{key}</code>. You can use
-                    <code>{name}</code> (loaded file), <code>{key}</code> (1–4), <code>{dir}</code>, <code>{cw}</code>, <code>{hp}</code>, <code>{offset}</code>.
-                    "@2x" and ".png" are added for you. Each name can also be edited in the table below.
+                    <div class="hint">
+                        Pattern for all files, e.g. <code>mania-key{key}</code>. You can use
+                        <code>{name}</code> (loaded file), <code>{key}</code> (1–4), <code>{dir}</code>, <code>{cw}</code>, <code>{hp}</code>, <code>{offset}</code>.
+                        "@2x" and ".png" are added for you. Each name can also be edited in the table below.
+                    </div>
                 </div>
                 <table class="data">
                     <thead><tr><th>Resolution</th><th>Size</th><th>File name</th><th></th></tr></thead>
                     <tbody id="outRows"></tbody>
                 </table>
-                <p><button class="btn" id="btnZip" onclick="saveAll()">Save all (ZIP)</button>
-                    <button class="btn" id="btnToMake" onclick="useInMake()" title="Send the restored image to the Make tab, without saving it first">Use in Make</button></p>
-            </fieldset>
-        </section>
+                <div><button class="btn" id="btnZip" onclick="saveAll()">Save these files (ZIP)</button></div>
+            </div>
+
+            <div id="etBox">
+                <div class="viewport"><canvas id="cvEtterna" role="img" aria-label="The skin in osu!mania and in Etterna"></canvas></div>
+            </div>
+            <div id="etMsg"></div>
+        </div>
     </main>
 
-    <footer>Images are processed in your browser and are never uploaded.</footer>
+    <footer class="savebar hidden" id="bar">
+        <div id="barNote"></div>
+        <div id="confirm"></div>
+        <div class="barrow">
+            <div id="barText"></div>
+            <details id="apply">
+                <summary class="btn" id="applySummary"></summary>
+                <div id="applyList"></div>
+            </details>
+            <div id="barActions"></div>
+        </div>
+    </footer>
 
     <div id="toast" role="status" aria-live="polite"></div>
 
     <script>
         const $ = id => document.getElementById(id);
         const MONO = 'Consolas, "Courier New", monospace';
+        const UI_FONT = '"Segoe UI", Tahoma, Verdana, Arial, sans-serif';
         const M1X = 1.6;   // 768 / 480
         const M2X = 3.2;   // 1536 / 480
         const ALPHA_THRESHOLD = 5;
@@ -424,27 +719,21 @@
         // Arrow directions for a new set: the usual left, up, down, right for 4 keys, repeated for others
         const defaultDirs = n => [...Array(n)].map((_, i) => ['left', 'up', 'down', 'right'][i % 4]);
 
+        // In tab order. 'convert' is the key of the Tweak tab. skinInput: the tool reads a skin PNG.
         const MODES = {
-            restore: {
-                desc: 'Turn a receptor PNG from a skin (squished, with empty space below) back into a square image.',
-                oldLabel: 'skin.ini of this PNG',
-                skinInput: true
-            },
-            make: {
-                desc: 'Turn a square receptor image into a skin PNG for your ColumnWidth and HitPosition.',
-                oldLabel: 'Target skin.ini',
-                skinInput: false
-            },
-            convert: {
-                desc: 'Move an existing skin PNG to new skin.ini values, for example HitPosition 467 → 432.',
-                oldLabel: 'Current skin.ini of this PNG',
-                skinInput: true
-            }
+            convert: { skinInput: true },
+            make: { skinInput: false },
+            restore: { skinInput: true },
+            etterna: { skinInput: false }
         };
 
         // Each tool keeps its own image and settings, so switching tabs never loses work
         const S = {
-            mode: 'restore',
+            mode: 'convert',
+            home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
+            view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
+            // Etterna tab settings, and the noteskin built from them (id: the latest build)
+            et: { down: true, swap: false, id: 0, key: '', ini: null, result: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -713,7 +1002,7 @@
 
         // Everything needed to preview and export the current tool's result.
         function compute(d = cur(), mode = S.mode) {
-            if (!d.src) return null;
+            if (!d?.src) return null; // the Etterna tab has no image of its own
             const W = d.src.width;
             const H = d.src.height;
             const r = { mode, W, H, d };
@@ -788,7 +1077,7 @@
             }
             const baseH = r.fitted ? W : MODES[mode].skinInput ? Math.max(1, Math.round(r.cropH * W / r.box.boxH)) : H;
 
-            // Artwork drawn past its ColumnWidth box: osu! draws it anyway, so Convert keeps all of it,
+            // Artwork drawn past its ColumnWidth box: osu! draws it anyway, so Tweak keeps all of it,
             // scaled about the box by the same factor, so the part inside the box lands exactly where
             // the strict conversion puts it.
             r.overflow = null;
@@ -852,7 +1141,7 @@
             r.nKeys = columns.length > 1 ? columns.length : S.skin ? S.skin.keys : 4;
             r.gameImgs = [...Array(r.nKeys)].map((_, k) => r.outputs.find(o => o.native && o.col === (columns.length > 1 ? k : 0)));
             r.gameNow = Array(r.nKeys).fill({ img: d.src, cw: r.cw, hUnits: H / r.M });
-            // Converting a file of the open skin: every column shows its own receptor, run through the job
+            // Tweaking a file of the open skin: every column shows its own receptor, run through the job
             // convertSkin saves (columns sharing a file share the output, so it is rendered once)
             const sk = S.skin;
             const loaded = mode === 'convert' && !rotating && d.fromSkin && sk && sk.rec && sk.rec.cols.length === r.nKeys
@@ -1335,114 +1624,121 @@
             }
         }
 
+        // Sizes playfields side by side (widths in osu! units) into a canvas, under a caption each.
+        // Shows the whole 480-unit screen when it fits, else the bottom needSpan units of it.
+        function fieldLayout(canvas, widths, needSpan = 480) {
+            const g = prepCanvas(canvas);
+            const gap = g.W < 600 ? 24 : 52, head = 28;
+            const total = widths.reduce((a, b) => a + b, 0);
+            const tall = g.H - head - 2;
+            const unit = Math.max(0.05, Math.min((g.W - gap * (widths.length - 1) - 2) / total,
+                Math.max(tall / 480, Math.min(1, tall / needSpan))));
+            const top = 480 - Math.min(480, tall / unit);
+            let x = (g.W - total * unit - gap * (widths.length - 1)) / 2;
+            const lefts = widths.map(w => { const left = x; x += w * unit + gap; return left; });
+            return { ctx: g.ctx, unit, top, lefts, Y: u => head + (u - top) * unit };
+        }
+
+        // A playfield's background, column lines and caption. colsPx: column widths in canvas pixels.
+        function drawField({ ctx, Y, top }, x, colsPx, title, color) {
+            const w = colsPx.reduce((a, b) => a + b, 0);
+            ctx.fillStyle = '#0c0c0e';
+            ctx.fillRect(x, Y(top), w, Y(480) - Y(top));
+            ctx.strokeStyle = '#3b3b45';
+            ctx.lineWidth = 1;
+            let edge = x;
+            for (const col of colsPx.slice(0, -1)) {
+                edge += col;
+                ctx.beginPath();
+                ctx.moveTo(Math.round(edge) + 0.5, Y(top));
+                ctx.lineTo(Math.round(edge) + 0.5, Y(480));
+                ctx.stroke();
+            }
+            ctx.fillStyle = color;
+            ctx.font = `600 14px ${UI_FONT}`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(title, x, 10);
+        }
+
+        function drawHitLine({ ctx, Y }, x, w, hp) {
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, Y(hp));
+            ctx.lineTo(x + w, Y(hp));
+            ctx.stroke();
+        }
+
+        // A note that has just reached HitPosition, in the second column
+        function drawNoteAt({ ctx, Y }, x, colsPx, hp) {
+            const size = colsPx[1] ?? colsPx[0];
+            const left = x + (colsPx.length > 1 ? colsPx[0] : 0);
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+            ctx.fillRect(left, Y(hp) - size, size, size);
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(left, Y(hp) - size, size, size);
+        }
+
         // In-game view in osu!'s 480-unit screen space. A KeyImage is stretched to ColumnWidth
         // horizontally, keeps its pixel height (1 unit = 1.6 px at 1x, 3.2 px at @2x) and is
         // anchored to the screen bottom; notes are ColumnWidth squares landing on HitPosition.
         function drawGame(r) {
-            const show = S.mode !== 'restore';
-            $('gameBox').classList.toggle('hidden', !show);
-            if (!show) return;
-            const vp = $('cvGame').parentElement;
+            if (S.mode === 'restore') return;
             if (!r) {
-                vp.style.height = '160px';
                 const g = prepCanvas($('cvGame'));
                 emptyText(g.ctx, g.W, g.H, 'No image loaded');
                 return;
             }
-            const GAME_KEYS = r.nKeys;
             const groups = [];
-            if (S.mode === 'convert') {
-                const ws = r.gameNow.map(c => c.cw);
-                const [lo, hi] = [Math.min(...ws), Math.max(...ws)];
-                groups.push({ title: `current: ${fmt(lo)}${hi > lo ? `–${fmt(hi)}` : ''} / ${fmt(r.hp)}`, cols: r.gameNow, hp: r.hp });
-            }
+            if (S.mode === 'convert') groups.push({ title: `Now: ${oldValuesText(r)}`, cols: r.gameNow, hp: r.hp, color: '#a4a4b0' });
             const rendered = new Map();
             const cols = r.gameImgs.map(o => {
                 if (!rendered.has(o)) rendered.set(o, renderOutput(o));
                 return { img: rendered.get(o), cw: r.outCW, hUnits: r.perFile ? o.h / (o.tier === '2x' ? M2X : M1X) : r.main.h / r.M };
             });
             groups.push({
-                title: S.mode === 'convert' ? `new: ${fmt(r.outCW)} / ${fmt(r.outHP)}` : `${fmt(r.outCW)} / ${fmt(r.outHP)}`,
-                cols, hp: r.outHP
+                title: S.mode === 'convert' ? `New: ${fmt(r.outCW)} / ${fmt(r.outHP)}` : `${fmt(r.outCW)} / ${fmt(r.outHP)}`,
+                cols, hp: r.outHP, color: '#fff'
             });
-            const groupCW = gr => gr.cols.reduce((sum, c) => sum + c.cw, 0);
+            $('cvGame').ariaLabel = `Receptors in game. ${groups.map(gr => gr.title).join('. ')}`;
 
-            // Show the bottom part of the screen that holds the receptors and a note above them
-            // (and the lane cover: from the top, the whole screen is shown)
+            // When the whole screen doesn't fit: the receptors, a note above them and the lane cover
             const [cover0, cover1] = S.cover.on ? coverSpan() : [480, 480];
-            const topUnits = Math.max(0, Math.min(cover0, ...groups.flatMap(gr => gr.cols.map(c => Math.min(gr.hp - c.cw * 1.6, 480 - c.hUnits)))) - 8);
-            const span = 480 - topUnits;
-            const gapPx = 40;
-            const totalCols = groups.reduce((sum, gr) => sum + groupCW(gr), 0);
-            // Size the box to the playfield: fill the width, then use only the height that needs
-            const innerW = vp.clientWidth - 12;
-            const unitW = (innerW - 30 - gapPx * (groups.length - 1)) / totalCols;
-            const wantH = Math.round(Math.min(420, Math.max(160, span * unitW + 40 + 12)));
-            if (vp.style.height !== wantH + 'px') vp.style.height = wantH + 'px';
-            const g = prepCanvas($('cvGame'));
-            const unit = Math.min((g.H - 40) / span, unitW);
-            const Y = u => 22 + (u - topUnits) * unit;
-            const groupsW = totalCols * unit + gapPx * (groups.length - 1);
-            let x = (g.W - groupsW) / 2;
-
-            const ctx = g.ctx;
+            const need = 480 - Math.max(0, Math.min(cover0, ...groups.flatMap(gr => gr.cols.map(c => Math.min(gr.hp - c.cw * 1.6, 480 - c.hUnits)))) - 8);
+            const f = fieldLayout($('cvGame'), groups.map(gr => gr.cols.reduce((sum, c) => sum + c.cw, 0)), need);
+            const { ctx, unit, Y, top } = f;
+            $('gameLegend').style.paddingLeft = `max(0px, min(${Math.round(f.lefts[0])}px, 100% - 34em))`;
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            for (const gr of groups) {
-                const w = groupCW(gr) * unit;
-                ctx.fillStyle = '#161616';
-                ctx.fillRect(x, Y(topUnits), w, Y(480) - Y(topUnits));
-                const edges = [x];
-                for (const c of gr.cols) {
-                    const left = edges[edges.length - 1];
-                    ctx.drawImage(c.img, left, Y(480) - c.hUnits * unit, c.cw * unit, c.hUnits * unit);
-                    edges.push(left + c.cw * unit);
-                }
-                ctx.strokeStyle = '#555';
-                ctx.lineWidth = 1;
-                for (const edge of edges) {
-                    ctx.beginPath();
-                    ctx.moveTo(edge + 0.5, Y(topUnits));
-                    ctx.lineTo(edge + 0.5, Y(480));
-                    ctx.stroke();
-                }
-                // A note that has just reached HitPosition, in the second column
-                const noteX = edges[1];
-                const colW = (gr.cols[1] || gr.cols[0]).cw * unit;
-                ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
-                ctx.fillRect(noteX, Y(gr.hp) - colW, colW, colW);
-                ctx.strokeStyle = '#fbbf24';
-                ctx.lineWidth = 1.5;
-                ctx.strokeRect(noteX, Y(gr.hp) - colW, colW, colW);
+            groups.forEach((gr, i) => {
+                const x = f.lefts[i];
+                const colsPx = gr.cols.map(c => c.cw * unit);
+                const w = colsPx.reduce((a, b) => a + b, 0);
+                drawField(f, x, colsPx, gr.title, gr.color);
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, Y(top), w, Y(480) - Y(top));
+                ctx.clip();
+                let left = x;
+                gr.cols.forEach((c, k) => {
+                    ctx.drawImage(c.img, left, Y(480) - c.hUnits * unit, colsPx[k], c.hUnits * unit);
+                    left += colsPx[k];
+                });
+                drawNoteAt(f, x, colsPx, gr.hp);
                 // Lane cover, on the new values only; osu! draws it above the notes and receptors
-                if (S.cover.on && gr === groups[groups.length - 1]) {
+                if (S.cover.on && i === groups.length - 1) {
                     paintCover(ctx, x, Y(cover0), w, Y(cover1) - Y(cover0));
                     // Its outline, so a dark cover still shows on the dark playfield
-                    ctx.save();
                     ctx.setLineDash([4, 3]);
-                    ctx.strokeStyle = '#aaa';
+                    ctx.strokeStyle = '#a4a4b0';
                     ctx.lineWidth = 1;
                     ctx.strokeRect(x + 0.5, Y(cover0) + 0.5, w - 1, Y(cover1) - Y(cover0) - 1);
-                    ctx.restore();
                 }
-                // HitPosition line
-                ctx.strokeStyle = '#38bdf8';
-                ctx.lineWidth = 1.5;
-                ctx.beginPath();
-                ctx.moveTo(x - 6, Y(gr.hp));
-                ctx.lineTo(x + w + 6, Y(gr.hp));
-                ctx.stroke();
-
-                label(ctx, gr.title, x + w / 2, 10, '#ddd', 'center');
-                x += w + gapPx;
-            }
-            // Screen bottom
-            ctx.strokeStyle = '#f43f5e';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(8, Y(480));
-            ctx.lineTo(g.W - 8, Y(480));
-            ctx.stroke();
+                ctx.restore();
+                drawHitLine(f, x, w, gr.hp);
+            });
         }
 
         // =====================================================================
@@ -1452,55 +1748,166 @@
         function boxHint(cw, M) { return `${Math.round(cw * M)} px tall`; }
         function padHint(hp, M) { return `${Math.round((480 - hp) * M)} px below`; }
 
+        // "70", or "60–70" when the columns differ
+        function oldWidthText(r) {
+            const ws = r.gameNow.map(c => c.cw);
+            const [lo, hi] = [Math.min(...ws), Math.max(...ws)];
+            return `${fmt(lo)}${hi > lo ? `–${fmt(hi)}` : ''}`;
+        }
+        const oldValuesText = r => `${oldWidthText(r)} / ${fmt(r.hp)}`;
+
+        // How many of the settings behind "More options" differ from their defaults
+        function changedOptions(d, mode = S.mode) {
+            const skin = MODES[mode].skinInput;
+            return [
+                d.crop !== 'strict',
+                mode === 'convert' && !d.keepOverflow,
+                d.scale !== 'auto',
+                d.width !== (d.rotMode === 'set' ? 'note' : 'image'), // an arrow set picks note size itself
+                S.resize !== 'sharp',
+                S.sharpen !== 0,
+                d.oneDir !== 'same',
+                skin && !d.fitOutline,
+                mode !== 'make' && d.rotMode === 'set', // Make shows the arrow set switch outside
+                skin && d.source !== 'auto',
+                skin && !d.fromSkin && d.setImgs.length > 0, // a skin file brings the others along itself
+                mode !== 'restore' && !!S.skin && !S.skinIni
+            ].filter(Boolean).length;
+        }
+
+        // A small picture of an image's artwork, drawn once per loaded file
+        const thumbs = new WeakMap();
+        function thumbUrl(src, ab) {
+            let url = thumbs.get(src);
+            if (!url) {
+                const c = document.createElement('canvas');
+                c.width = c.height = 112;
+                const b = ab || { left: 0, top: 0, right: src.width, bottom: src.height };
+                const w = b.right - b.left, h = b.bottom - b.top;
+                const k = Math.min(c.width / w, c.height / h);
+                c.getContext('2d').drawImage(src, b.left, b.top, w, h, (c.width - w * k) / 2, (c.height - h * k) / 2, w * k, h * k);
+                url = c.toDataURL();
+                thumbs.set(src, url);
+            }
+            return url;
+        }
+
+        const show = (id, on) => $(id).classList.toggle('hidden', !on);
+        const nothingLoaded = () => !S.skin && !Object.values(S.data).some(d => d.src);
+        // The start screen: asked for, or no skin and nothing for the current tool to work on
+        const onStart = () => S.home || (!S.skin && (cur() ? !cur().src : nothingLoaded()));
+
+        // Top bar, and which screen is up
+        function renderShell() {
+            const sk = S.skin;
+            const start = onStart();
+            show('start', start);
+            show('work', !start);
+            show('bar', !start);
+            show('tabs', !nothingLoaded());
+            show('btnSkin', !start || !!sk);
+            $('btnSkin').textContent = sk ? 'Close skin' : 'Open skin folder';
+            $('skinName').textContent = sk ? sk.name : '';
+            $('skinName').title = sk ? sk.name : '';
+            show('selSkinKeys', !!sk);
+            if (!sk) return;
+            const counts = sk.ini.keyCounts();
+            const opts = KEY_COUNTS.map(n => `<option value="${n}">${n}K${counts.includes(n) ? '' : ' (not in skin.ini)'}</option>`).join('');
+            const sel = $('selSkinKeys');
+            if (sel.dataset.opts !== opts) {
+                sel.innerHTML = opts;
+                sel.dataset.opts = opts;
+            }
+            sel.value = sk.keys;
+            sel.disabled = sk.busy;
+        }
+
+        // The control that had focus may be gone with the screen it was on
+        function keepFocus() {
+            if (!document.activeElement?.offsetParent) $(`tab-${S.mode}`).focus();
+        }
+
+        function goStart() {
+            S.home = true;
+            update();
+        }
+
+        function startTool(mode) {
+            setMode(mode);
+            $('fileInput').click();
+        }
+
+        function setView(view) {
+            S.view = view;
+            update();
+        }
+
+        function renameFiles() {
+            setView('file');
+            $('inPattern').focus();
+        }
+
         function update() {
             saveSettings();
+            renderShell();
             const d = cur();
-            // Until a new ColumnWidth is typed, Convert keeps the one the images were made for
+            const stage = $('stage');
+            stage.dataset.view = !d ? 'etterna' : S.mode === 'restore' ? 'file' : S.view;
+            stage.classList.toggle('restore', S.mode === 'restore');
+            show('toolPanel', !!d);
+            show('etPanel', !d);
+            show('panel', true);
+            if (!d) { renderEtterna(); return; }
+
+            // Until a new ColumnWidth is typed, Tweak keeps the one the images were made for
             if (S.mode === 'convert' && !d.ncwTyped && d.src) {
                 d.ncw = usedValues(d).cw;
                 $('inNCW').value = d.ncw;
             }
             const r = compute();
             const M = r ? r.M : M1X;
+            const sk = S.skin;
+            const skinInput = MODES[S.mode].skinInput;
 
             $('hintCW').textContent = d.cw == null ? '' : boxHint(d.cw, M);
             $('hintHP').textContent = d.hp == null ? '' : padHint(d.hp, M);
             if (S.mode === 'convert') {
-                $('hintNCW').textContent = boxHint(d.ncw, M);
-                $('hintNHP').textContent = padHint(d.nhp, M);
+                $('hintNCW').textContent = r ? `was ${oldWidthText(r)}` : '';
+                $('hintNHP').textContent = r ? `was ${fmt(r.hp)}` : '';
+                $('hintNCW').title = boxHint(d.ncw, M);
+                $('hintNHP').title = padHint(d.nhp, M);
             }
             $('detectText').textContent = r ? r.detText : '';
 
-            // Estimated skin.ini values
-            const gb = $('guessBox');
+            // Where the old values come from, and the estimate's choices
+            const u = r && r.used;
+            $('oldText').textContent = !u ? (sk ? 'Old values are from skin.ini.' : 'Old values come from the image.')
+                : u.from === 'default' ? 'Old values are unknown: enter them.'
+                : u.from === 'image' ? (u.why === 'misfit' ? 'Old values are estimated: skin.ini’s don’t fit the art.' : 'Old values are estimated from the image.')
+                : d.fromSkin && !u.typed ? 'Old values are from skin.ini.'
+                : 'Old values are the ones you typed.';
+            if (u && u.from === 'default') $('oldBox').open = true;
             const g = d.guess;
-            if (MODES[S.mode].skinInput && d.src && r) {
-                gb.classList.remove('hidden');
-                const u = r.used;
+            let guess = '';
+            if (skinInput && d.src && r) {
                 const vals = p => `${fmt(p.cw)} / ${fmt(p.hp)}`;
-                let html = '';
                 if (g) {
                     const pick = d.guessPick || g.best;
                     const opt = (p, i) => p === pick && u.from === 'image'
                         ? `<b>${vals(p)}</b>`
                         : `<button class="link" onclick="useGuess(${i})">${vals(p)}</button>`;
-                    html += `The ${g.count > 1 ? `${g.count} images look` : 'image looks'} made for ColumnWidth / HitPosition ${opt(g.best, -1)}` +
-                        (g.alts.length ? ` <span class="hint">(close: ${g.alts.map((p, i) => opt(p, i)).join(', ')})</span>` : '') + '. ';
+                    guess = `The ${g.count > 1 ? `${g.count} images look` : 'image looks'} made for ColumnWidth / HitPosition ${opt(g.best, -1)}` +
+                        (g.alts.length ? ` (close: ${g.alts.map((p, i) => opt(p, i)).join(', ')})` : '') + '. ';
                 } else {
-                    html += 'Could not estimate the values from the image. ';
+                    guess = 'Could not estimate the values from the image. ';
                 }
-                html += u.from === 'ini' ? `Using your skin.ini values <b>${vals(u)}</b>.`
+                guess += u.from === 'ini' ? `Using your skin.ini values <b>${vals(u)}</b>.`
                     : u.from === 'default' ? 'Enter the skin.ini values above.'
                     : u.why === 'misfit' ? `Using the estimate: your skin.ini values ${vals(d)} don't fit the artwork.`
                     : u.why === 'noIni' ? 'Using the estimate. Enter your skin.ini values above if you know them.'
                     : 'Using the estimate.';
-                html += `<br><button class="link" onclick="$('setInput').click()">Add the skin's other receptor images</button>` +
-                    ` <span class="hint">(pressed, unpressed, 1x, @2x: one answer for the whole set)</span>`;
-                if (d.setImgs.length) html += ` · ${d.setImgs.length} added <button class="link" onclick="clearSet()">Clear</button>`;
-                gb.innerHTML = html;
-            } else {
-                gb.classList.add('hidden');
             }
+            setHtml($('guessBox'), guess);
 
             // Notice
             const notice = $('notice');
@@ -1511,7 +1918,7 @@
                 notice.dataset.said = value;
             };
             if (!r) {
-                notice.className = 'msg info';
+                notice.className = 'msg info show';
                 say('textContent', S.mode === 'make'
                     ? 'Load a square receptor image (for example 150×150 or 300×300 for @2x).'
                     : 'Load a receptor PNG from a skin (for example mania-key1@2x.png). Its skin.ini values are estimated; enter the real ones if you know them.');
@@ -1546,9 +1953,10 @@
                     text += ` Arrow proportions taken from its outline (${r.fitted.artW}×${r.fitted.artH} px), which matches a current ColumnWidth of about ${fmt(r.fitted.impliedCW, 1)}.`;
                 }
                 if (d.rotMode === 'set' && r.main.w !== (r.main.graphicH || r.main.h)) {
-                    text += ' Note: with "Same as the image" width the arrow area is not square, so up/down arrows come out slightly different from left/right. Set Output width to "Note size" (Advanced options) to make them identical.';
+                    level = 'warn';
+                    text += ' Note: with "Same as the image" width the arrow area is not square, so up/down arrows come out slightly different from left/right. Set Output width to "Note size" (More options) to make them identical.';
                 }
-                if (MODES[S.mode].skinInput) {
+                if (skinInput) {
                     const chk = checkCrop(r);
                     if (chk.level === 'err' || level === 'ok') level = chk.level;
                     if (chk.text) text += ' ' + chk.text;
@@ -1557,6 +1965,42 @@
                 notice.className = `msg ${level}`;
                 say('innerHTML', escapeHtml(text) + suggestBtn);
             }
+
+            // The panel's sections
+            const receptors = !!(sk && sk.rec) && skinInput;
+            show('recSec', receptors);
+            show('imageSec', !receptors || !d.fromSkin || !d.src);
+            show('recReplace', !!d.fromSkin && !!d.src);
+            show('imageRow', !!d.src);
+            show('dropzone', !d.src);
+            if (d.src) {
+                const url = thumbUrl(d.src, d.ab);
+                if ($('imageThumb').src !== url) $('imageThumb').src = url;
+                $('imageName').textContent = d.name;
+                $('imageSize').textContent = `${d.src.width} × ${d.src.height} px`;
+            }
+            show('sideRow', !!sk && S.mode === 'make');
+            $('sideUp').checked = !S.skinPressed;
+            $('sideDown').checked = S.skinPressed;
+            show('centerRow', !!(sk && sk.rec));
+            $('chkCenter').checked = S.skinCenter;
+            $('selAspect').value = S.aspect;
+            renderSet(d);
+            const changed = changedOptions(d);
+            $('moreSummary').textContent = changed ? `More options (${changed} changed)` : 'More options';
+            show('setImgsRow', skinInput && !!d.src);
+            show('setImgsCount', d.setImgs?.length > 0); // Make has no estimate
+            $('setImgsText').textContent = `${d.setImgs?.length} added.`;
+            const newVals = S.mode === 'convert' ? [d.ncw, d.nhp] : S.mode === 'make' ? [d.cw, d.hp] : null;
+            show('skinIniRow', !!sk && !!newVals);
+            if (newVals) $('skinIniText').textContent = `Also set ColumnWidth ${fmt(newVals[0])} / HitPosition ${fmt(newVals[1])} in skin.ini`;
+            $('chkSkinIni').checked = S.skinIni;
+            show('btnRemove', !!d.src);
+
+            // Preview views
+            $('viewFile').textContent = S.mode === 'make' ? 'Files' : 'Selected file';
+            $('viewGame').setAttribute('aria-pressed', S.view === 'game');
+            $('viewFile').setAttribute('aria-pressed', S.view === 'file');
 
             // Captions and legend
             $('capBefore').textContent = r ? `${r.W} × ${r.H}` : '';
@@ -1581,47 +2025,52 @@
                     <tr>
                         <td>${o.label}${o.native ? '' : ' <span class="hint">(resized)</span>'}</td>
                         <td class="mono">${o.w} × ${o.h}</td>
-                        <td><div class="fname-cell"><input type="text" class="fname" data-col="${o.col}" value="${escapeHtml(o.stem)}" spellcheck="false" aria-label="File name, ${o.label}" title="Applies to both the 1x and @2x file of this key"><span class="ext mono">${o.tier === '2x' ? '@2x' : ''}.png</span></div></td>
+                        <td><div class="fname-cell"><input type="text" class="fname mono" data-col="${o.col}" value="${escapeHtml(o.stem)}" spellcheck="false" aria-label="File name, ${o.label}" title="Applies to both the 1x and @2x file of this key"><span class="ext mono">${o.tier === '2x' ? '@2x' : ''}.png</span></div></td>
                         <td class="r"><button class="btn" onclick="saveOne(${i})">Save</button></td>
                     </tr>`).join('')
                 : '<tr><td colspan="4" class="hint">Nothing to save yet.</td></tr>';
-            $('btnZip').disabled = !r;
-            $('btnToMake').disabled = !r;
-            $('btnToMake').classList.toggle('hidden', S.mode !== 'restore');
+            // Without a skin to save into, the save bar already has this button
+            show('btnZip', !!r && !!sk && S.mode !== 'restore');
 
-            renderSkin(d, r);
+            renderReceptors(d);
+            renderCenter(d);
             renderCover();
+            renderBar(d, r);
             drawPreviews(r);
             drawGame(r);
         }
 
+        // The arrow set switch, with its keys and directions
+        function renderSet(d) {
+            const set = d.rotMode === 'set';
+            $('chkSet').checked = set;
+            $('setSub').textContent = set ? `${d.setDirs.length} keys. This image points ${d.srcDir}.` : 'One file per key, from one arrow';
+            show('srcRow', set || d.oneDir !== 'same');
+            show('setOpts', set);
+            const url = set && d.src ? thumbUrl(d.src, d.ab) : '';
+            const dirOpts = dir => ['left', 'up', 'down', 'right'].map(v => `<option value="${v}"${v === dir ? ' selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('');
+            setHtml($('setDirs'), !set ? '' : d.setDirs.map((dir, i) => `<label><span class="thumb">` +
+                (url ? `<img alt="" src="${url}" style="transform:rotate(${(DIR_ANGLE[dir] - DIR_ANGLE[d.srcDir] + 4) % 4 * 90}deg)">` : '') +
+                `</span><select class="setDir" data-i="${i}" data-focus="dir${i}" title="Key ${i + 1}" aria-label="Direction of key ${i + 1}">${dirOpts(dir)}</select></label>`).join(''));
+        }
+
         function syncInputs() {
             const d = cur();
+            if (!d) return;
             $('inCW').value = d.cw ?? '';
             $('inHP').value = d.hp ?? '';
-            $('sourceRow').classList.toggle('hidden', !MODES[S.mode].skinInput);
             if (MODES[S.mode].skinInput) $('selSource').value = d.source;
-            $('keepRow').classList.toggle('hidden', S.mode !== 'convert');
-            if (S.mode === 'convert') $('chkKeep').checked = d.keepOverflow;
             if (S.mode === 'convert') {
+                $('chkKeep').checked = d.keepOverflow;
                 $('inNCW').value = d.ncw;
                 $('inNHP').value = d.nhp;
             }
             if (S.mode !== 'restore') $('inOff').value = d.offset;
             $('selSrcDir').value = d.srcDir;
             $('chkFit').checked = d.fitOutline;
-            $('fitOutlineRow').classList.toggle('hidden', !MODES[S.mode].skinInput);
             $('inPattern').value = d.pattern;
             $('selOneDir').value = d.oneDir;
-            document.querySelectorAll('input[name="rotMode"]').forEach(x => { x.checked = x.value === d.rotMode; });
             $('selSetKeys').value = d.setDirs.length;
-            const dirOpts = dir => ['left', 'up', 'down', 'right'].map(v => `<option value="${v}"${v === dir ? ' selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('');
-            const dirsHtml = d.setDirs.map((dir, i) => `<select class="setDir" data-i="${i}" title="Key ${i + 1}" aria-label="Direction of key ${i + 1}">${dirOpts(dir)}</select>`).join(' ');
-            if ($('setDirs').dataset.html !== dirsHtml) {
-                $('setDirs').innerHTML = dirsHtml;
-                $('setDirs').dataset.html = dirsHtml;
-            }
-            $('setDirsRow').style.opacity = d.rotMode === 'set' ? 1 : 0.5;
             document.querySelectorAll('input[name="scale"]').forEach(x => { x.checked = x.value === d.scale; });
             document.querySelectorAll('input[name="crop"]').forEach(x => { x.checked = x.value === d.crop; });
             document.querySelectorAll('input[name="width"]').forEach(x => { x.checked = x.value === d.width; });
@@ -1629,20 +2078,32 @@
 
         function setMode(mode) {
             S.mode = mode;
+            S.home = false;
             Object.keys(MODES).forEach(m => {
                 const tab = $(`tab-${m}`);
                 tab.classList.toggle('active', m === mode);
                 tab.setAttribute('aria-selected', m === mode);
                 tab.tabIndex = m === mode ? 0 : -1;
             });
-            $('modeDesc').textContent = MODES[mode].desc;
-            $('oldLabel').textContent = MODES[mode].oldLabel;
-            $('multiHint').classList.toggle('hidden', !MODES[mode].skinInput);
-            $('newGroup').classList.toggle('hidden', mode !== 'convert');
-            $('offsetGroup').classList.toggle('hidden', mode === 'restore');
-            $('cropGroup').classList.toggle('hidden', !MODES[mode].skinInput);
-            $('cropTightLabel').classList.toggle('hidden', mode === 'convert');
-            updateFileStatus();
+            if (mode !== 'etterna') {
+                const tweak = mode === 'convert';
+                const skinInput = MODES[mode].skinInput;
+                // Tweak hides the old values behind "Change"; the other tools show them as their values
+                $('oldBox').open = !tweak;
+                $('oldBox').classList.toggle('plain', !tweak);
+                $('oldTitle').textContent = mode === 'restore' ? 'skin.ini of this PNG' : 'skin.ini values';
+                show('oldTitle', !tweak);
+                $(tweak ? 'offTweak' : 'offMake').appendChild($('offsetGroup'));
+                $(mode === 'make' ? 'setSlotMain' : 'setSlotMore').appendChild($('setBlock'));
+                show('newGroup', tweak);
+                show('offsetGroup', mode !== 'restore');
+                show('multiHint', skinInput);
+                show('cropGroup', skinInput);
+                show('cropTightLabel', !tweak);
+                show('keepRow', tweak);
+                show('fitOutlineRow', skinInput);
+                show('sourceRow', skinInput);
+            }
             syncInputs();
             update();
         }
@@ -1651,14 +2112,6 @@
             cur()[key] = value;
             syncInputs();
             update();
-        }
-
-        function updateFileStatus() {
-            const d = cur();
-            $('fileStatus').innerHTML = d.src
-                ? `<span class="mono">${escapeHtml(d.name)}</span> (${d.src.width}×${d.src.height} px)`
-                : 'No image loaded.';
-            $('btnRemove').classList.toggle('hidden', !d.src);
         }
 
         // Decodes an image file into a canvas (what every measurement reads from).
@@ -1691,6 +2144,7 @@
                 showToast('Not an image. Use PNG, WebP or JPEG.');
                 return;
             }
+            if (S.mode === 'etterna') setMode('convert'); // the Etterna tab takes no image
             const mode = S.mode;
             let c;
             try {
@@ -1707,9 +2161,10 @@
                 estimate(d);
             }
             if (mode === S.mode) {
-                updateFileStatus();
+                S.home = false;
                 syncInputs();
                 update();
+                keepFocus();
             }
         }
 
@@ -1767,7 +2222,6 @@
 
         function removeImage() {
             Object.assign(cur(), { src: null, name: '', ab: null, setImgs: [], guess: null, guessPick: null });
-            updateFileStatus();
             update();
         }
 
@@ -1930,11 +2384,11 @@
         }
 
         function renderCover() {
-            const show = S.mode !== 'restore';
-            $('coverGroup').classList.toggle('hidden', !show);
-            $('coverOpts').classList.toggle('hidden', !S.cover.on);
-            $('coverLegend').classList.toggle('hidden', !S.cover.on);
-            if (!show || !S.cover.on) return;
+            const shown = S.mode !== 'restore';
+            show('coverGroup', shown);
+            show('coverOpts', S.cover.on);
+            show('coverLegend', S.cover.on);
+            if (!shown || !S.cover.on) return;
             const st = coverStage();
             const px = t => { const M = coverScale(t); return `${Math.round(st.total * M)}×${Math.round(coverImageUnits() * M)}`; };
             const d = cur();
@@ -1943,15 +2397,17 @@
             const sk = S.skin;
             const targets = sk ? [...sk.targets].sort((a, b) => a - b) : [];
             setHtml($('coverSkin'), sk && sk.rec && targets.length
-                ? `<p class="hint">Also saved into the skin with Convert / Make, as <span class="mono">${coverStem(targets[0])}.png</span> (StageBottom in skin.ini).</p>` +
-                  `<button class="btn"${sk.busy ? ' disabled' : ''} onclick="coverSkin()">Save cover into ${modeNames(targets)} only</button>` +
-                  ` <span class="hint">(fits skin.ini's current widths)</span>`
+                ? `<div class="hint">Also saved into the skin with Tweak / Make, as <span class="mono">${coverStem(targets[0])}.png</span> (StageBottom in skin.ini).</div>` +
+                  `<div><button class="btn"${sk.busy ? ' disabled' : ''} onclick="coverSkin()">Save cover into ${modeNames(targets)} only</button></div>` +
+                  `<div class="hint">Fits skin.ini's current widths.</div>`
                 : '');
         }
 
         // Replaces a box's HTML and keeps keyboard focus on the same control (told apart by its handler).
         // While that control is disabled (saving), box.wantFocus remembers it for a later rebuild.
         function setHtml(box, html) {
+            if (box.dataset.html === html) return; // nothing changes, so focus and open lists stay
+            box.dataset.html = html;
             const idOf = x => x.dataset.focus || x.getAttribute('onclick') || x.getAttribute('onchange');
             const controls = id => [...box.querySelectorAll('button, input, select, [data-focus]')].filter(x => idOf(x) === id);
             const at = document.activeElement;
@@ -1961,9 +2417,8 @@
             box.innerHTML = html;
             box.wantFocus = null;
             if (!want) return;
-            // Gone (e.g. Convert turned into its confirmation): the confirmation's button, else the first one
-            const el = controls(want[0])[want[1]] || box.querySelector('.msg.warn .btn') || box.querySelector('.btn') ||
-                box.closest('fieldset').querySelector('button');
+            // Gone (e.g. Tweak skin turned into its confirmation): the main button, else the first one
+            const el = controls(want[0])[want[1]] || box.querySelector('.primary') || box.querySelector('button');
             if (el && !el.disabled) el.focus({ preventScroll: true });
             else box.wantFocus = want;
         }
@@ -2219,7 +2674,9 @@
             try { last = +localStorage.getItem('skinKeys') || 0; } catch { /* storage unavailable */ }
             const first = counts.includes(last) ? last : counts.includes(4) ? 4 : counts[0] || 4;
             S.skin = { fs, name: fs.name, ini, keys: 0, targets: new Set([first]), cache: new Map(), msg: null, pending: null, plan: null, busy: false };
+            S.home = false;
             await loadSkinKeys(first);
+            keepFocus();
         }
 
         async function loadSkinFile(fs, rel) {
@@ -2297,9 +2754,8 @@
             // Sets follow the skin's key count; Make targets the skin's values
             Object.values(S.data).forEach(d => { if (d.setDirs.length !== keys) d.setDirs = defaultDirs(keys); });
             Object.assign(S.data.make, { cw: sk.rec.widths[0], hp: sk.rec.hp });
-            // Restore and Convert start on the first receptor of the key mode
+            // Restore and Tweak start on the first receptor of the key mode
             if (sk.list.length) ['restore', 'convert'].forEach(m => useSkinFile(m, sk.list[0]));
-            updateFileStatus();
             syncInputs();
             update();
         }
@@ -2319,14 +2775,27 @@
 
         function pickSkinFile(i) {
             useSkinFile(S.mode, S.skin.list[i]);
-            updateFileStatus();
             syncInputs();
             update();
         }
 
         function closeSkin() {
             S.skin = null;
+            S.et.ini = null;
             update();
+        }
+
+        // The top bar's button
+        function skinButton() {
+            if (!S.skin) openSkin();
+            else if (!S.skin.busy) closeSkin();
+        }
+
+        // Picking a key mode also makes it the one saved into (more can be ticked after)
+        function pickKeys(keys) {
+            S.skin.targets = new Set([keys]);
+            try { localStorage.setItem('skinKeys', keys); } catch { /* storage unavailable */ }
+            loadSkinKeys(keys).then(keepFocus);
         }
 
         function toggleTarget(keys, on) {
@@ -2337,8 +2806,8 @@
             update();
         }
 
-        // The values a key mode's images were made for: step 2's choice for the key mode on screen, the same
-        // rule ("Use") applied to each other key mode's own skin.ini values and set-wide estimate.
+        // The values a key mode's images were made for: the panel's old values for the key mode on screen, the same
+        // rule ("Old values to use") applied to each other key mode's own skin.ini values and set-wide estimate.
         function modeValues(m, d) {
             const sk = S.skin;
             if (m.keys === sk.keys && d.fromSkin) return usedValues(d);
@@ -2487,10 +2956,10 @@
             ].filter(Boolean);
             if (!names.length) return '';
             const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-            return `${list} only affect${names.length > 1 ? '' : 's'} the loaded image (3. Save), not the skin.`;
+            return `${list} only affect${names.length > 1 ? '' : 's'} the loaded image (Export one file), not the skin.`;
         }
 
-        // Convert: every receptor file of the chosen key modes, from the values each was made for (step 2's
+        // Tweak: every receptor file of the chosen key modes, from the values each was made for (step 2's
         // choice) to the new values, each at its own resolution and width.
         function convertSkin() {
             return writeSkin(async sk => {
@@ -2521,7 +2990,7 @@
                     }
                     await sk.fs.write('skin.ini', ini.bytes());
                 }
-                return `Converted ${rendered.length} files (${done.join('; ')}) to ${fmt(d.ncw)} / ${fmt(d.nhp)}.` +
+                return `Tweaked ${rendered.length} files (${done.join('; ')}) to ${fmt(d.ncw)} / ${fmt(d.nhp)}.` +
                     (S.skinIni ? ` skin.ini now has these values for ${modeNames(keys)}.` : '') +
                     (S.skinCenter ? ` Playfield centered for ${S.aspect}.` : '') +
                     (S.cover.on ? ' Lane cover saved.' : '') +
@@ -2598,110 +3067,322 @@
             }, 'Last save undone.');
         }
 
-        function renderSkin(d, r) {
+        // The receptor thumbnails of the key mode, and the chosen file's 1x / @2x choice
+        function renderReceptors(d) {
             const sk = S.skin;
-            const body = $('skinBody');
-            $('skinName').textContent = sk ? sk.name : '';
-            $('skinKeysWrap').classList.toggle('hidden', !sk);
-            if (!sk) {
-                setHtml(body, '<p class="hint">Works directly on an osu! skin: its receptors and skin.ini values are read for you, and results can be written back into it. Replaced files are kept in a backup folder.</p>');
-                return;
-            }
-            if (!sk.rec) {
-                setHtml(body, '<p class="hint">Reading the skin…</p>');
-                return;
-            }
-            const counts = sk.ini.keyCounts();
-            const opts = KEY_COUNTS.map(n => `<option value="${n}">${n}K${counts.includes(n) ? '' : ' (not in skin.ini)'}</option>`).join('');
-            const sel = $('selSkinKeys');
-            if (sel.dataset.opts !== opts) {
-                sel.innerHTML = opts;
-                sel.dataset.opts = opts;
-            }
-            sel.value = sk.keys;
-            sel.disabled = sk.busy;
-
-            const canLoad = MODES[S.mode].skinInput;
-            const fileLink = e => {
-                const label = escapeHtml(e.name) + (sk.otherOf.get(e).length ? '*' : '');
-                if (!canLoad) return `<span class="mono">${label}</span>`;
-                const i = sk.list.indexOf(e);
-                return d.fromSkin === e.rel ? `<b class="mono" tabindex="-1" data-focus="pickSkinFile(${i})">${label}</b>` : `<button class="link mono" onclick="pickSkinFile(${i})">${label}</button>`;
+            if (!sk || !sk.rec || !MODES[S.mode].skinInput) return;
+            const loaded = d.src && sk.list.find(e => e.rel === d.fromSkin);
+            const holds = ([col, side]) => !!loaded && !!sk.rec.cols[col] && sk.rec.cols[col].files[side].includes(loaded);
+            // One image can serve several keys: keep the thumbnail that was clicked marked
+            const at = sk.picked && holds(sk.picked) ? sk.picked
+                : ['up', 'down'].flatMap(side => sk.rec.cols.map(c => [c.col, side])).find(holds);
+            const keys = sk.rec.cols.length;
+            const cols = keys <= 4 ? 4 : keys === 6 ? 3 : keys === 5 || keys >= 9 ? 5 : 4;
+            const thumb = (c, side) => {
+                const label = `Key ${c.col + 1} ${side === 'up' ? 'unpressed' : 'pressed'}`;
+                const files = c.files[side];
+                if (!files.length) {
+                    const text = escapeHtml(`${c[side].split('/').pop()}.png missing`);
+                    return `<span class="thumb missing" role="img" aria-label="${label}: ${text}" title="${text}">missing</span>`;
+                }
+                const e = files.find(f => f.tier === '2x') || files[0];
+                const names = files.map(f => f.name + (sk.otherOf.get(f).length ? ` (also used by ${modeNames(sk.otherOf.get(f))})` : '')).join(', ');
+                const on = at && at[0] === c.col && at[1] === side;
+                return `<button class="thumb" aria-pressed="${!!on}" onclick="pickCell(${c.col}, '${side}')" aria-label="${label}: ${escapeHtml(names)}" title="${escapeHtml(names)}"><img alt="" src="${thumbUrl(e.canvas, e.ab)}"></button>`;
             };
-            const cell = (c, side) => c.files[side].length
-                ? c.files[side].map(fileLink).join('<br>')
-                : `<span class="hint">${escapeHtml(c[side].split('/').pop())}.png missing</span>`;
-            const shared = [...new Set(sk.list.flatMap(e => sk.otherOf.get(e)))].sort((a, b) => a - b);
-            const dupes = sk.rec.cols.some(c => c.upAll.length > 1 || c.downAll.length > 1);
-            let html = `<p class="hint">${sk.rec.hasSection ? '' : `No [Mania] section for ${sk.keys}K, so osu!'s defaults are shown. `}` +
-                `skin.ini: ColumnWidth ${sk.rec.widths.map(w => fmt(w)).join(', ')} · HitPosition ${fmt(sk.rec.hp)}` +
-                (canLoad ? '. Click a file to work on it.' : '.') +
-                (shared.length ? ` * also used by ${shared.join('K, ')}K.` : '') +
-                (dupes ? ' skin.ini lists some keys more than once; the images that exist are shown, and saving updates every line.' : '') + '</p>';
-            html += `<table class="data"><thead><tr><th>Key</th><th>Unpressed (KeyImage)</th><th>Pressed (KeyImageD)</th></tr></thead><tbody>` +
-                sk.rec.cols.map(c => `<tr><td>${c.col + 1}</td><td>${cell(c, 'up')}</td><td>${cell(c, 'down')}</td></tr>`).join('') +
-                '</tbody></table>';
-
-            // Which key modes a save changes
-            const targets = [...sk.targets].sort((a, b) => a - b);
-            const busy = sk.busy ? ' disabled' : '';
-            html += `<div class="sub" style="margin-top:6px">Save into key modes</div><div class="btn-row">` +
-                KEY_COUNTS.map(n => `<label class="choice" title="${counts.includes(n) ? '' : 'Not in skin.ini yet: a [Mania] section is added'}">` +
-                    `<input type="checkbox"${sk.targets.has(n) ? ' checked' : ''}${busy} onchange="toggleTarget(${n}, this.checked)"> ${n}K${counts.includes(n) ? '' : '<span class="hint">+</span>'}</label>`).join('') +
-                '</div>';
-
-            const newVals = S.mode === 'convert' ? [d.ncw, d.nhp] : S.mode === 'make' ? [d.cw, d.hp] : null;
-            if (newVals) {
-                html += `<label class="choice"><input type="checkbox" ${S.skinIni ? 'checked' : ''} onchange="S.skinIni = this.checked; update()">` +
-                    ` <span>Also set ColumnWidth ${fmt(newVals[0])} / HitPosition ${fmt(newVals[1])} in skin.ini</span></label>`;
+            const row = (side, title) => `<div class="hint">${title}</div><div class="thumbs" style="--cols:${cols}">${sk.rec.cols.map(c => thumb(c, side)).join('')}</div>`;
+            let html = row('up', 'Unpressed') + row('down', 'Pressed');
+            if (at) {
+                const files = sk.rec.cols[at[0]].files[at[1]];
+                const other = sk.otherOf.get(loaded);
+                html += `<div class="fileinfo hint"><span class="mono">${escapeHtml(loaded.name)}</span>` +
+                    (files.length > 1 ? files.map(f => `<button class="chip" aria-pressed="${f === loaded}" onclick="pickSkinFile(${sk.list.indexOf(f)})">${f.tier === '2x' ? '@2x' : '1x'}</button>`).join('') : '') +
+                    (other.length ? `<span>also used by ${modeNames(other)}</span>` : '') + '</div>';
             }
-            // Centering: ColumnStart for the key mode on screen, with the widths it will have
-            const shownV = sk.rec.hasSection ? sk.ini.values(sk.ini.mania(sk.keys)) : {};
-            const previewV = newVals && S.skinIni ? { ...shownV, columnwidth: Array(sk.keys).fill(newVals[0]).join(',') } : shownV;
-            const ratioOpts = Object.keys(SCREEN_RATIOS).map(k => `<option${k === S.aspect ? ' selected' : ''}>${k}</option>`).join('');
-            html += `<label class="choice"><input type="checkbox" ${S.skinCenter ? 'checked' : ''} onchange="S.skinCenter = this.checked; update()">` +
-                ` <span>Center the playfield for a <select aria-label="Screen ratio" onchange="S.aspect = this.value; update()">${ratioOpts}</select> screen` +
-                ` <span class="hint">(ColumnStart ${fmt(centeredStart(previewV, sk.keys))} for ${sk.keys}K, now ${fmt(parseFloat(shownV.columnstart) || 136)})</span></span></label>`;
+            if (!sk.rec.hasSection) html += `<div class="hint">No [Mania] section for ${sk.keys}K, so osu!'s defaults are shown.</div>`;
+            if (sk.rec.cols.some(c => c.upAll.length > 1 || c.downAll.length > 1)) {
+                html += '<div class="hint">skin.ini lists some keys more than once; the images that exist are shown, and saving updates every line.</div>';
+            }
+            setHtml($('receptors'), html);
+        }
 
-            const backupNote = `The old files and skin.ini are copied to <span class="mono">${BACKUP_DIR}\\&lt;date time&gt;</span> in the skin first.`;
-            const confirm = (text, fn, label) => `<div class="msg warn">${text} ${backupNote}<br>` +
-                `<button class="btn"${busy} onclick="${fn}()">${sk.busy ? 'Saving…' : label}</button> <button class="link" onclick="cancelSkin()">Cancel</button></div>`;
+        // Clicking a thumbnail: that key's file, at the resolution that was being looked at
+        function pickCell(col, side) {
+            const sk = S.skin;
+            const files = sk.rec.cols[col].files[side];
+            const now = sk.list.find(e => e.rel === cur().fromSkin);
+            sk.picked = [col, side];
+            pickSkinFile(sk.list.indexOf(files.find(f => now && f.tier === now.tier) || files[0]));
+        }
+
+        // What centering would write for the key mode on screen, with the widths it will have
+        function renderCenter(d) {
+            const sk = S.skin;
+            if (!sk || !sk.rec) return;
+            const newCW = S.mode === 'convert' ? d.ncw : S.mode === 'make' ? d.cw : null;
+            const shownV = sk.rec.hasSection ? sk.ini.values(sk.ini.mania(sk.keys)) : {};
+            const previewV = newCW != null && S.skinIni ? { ...shownV, columnwidth: Array(sk.keys).fill(newCW).join(',') } : shownV;
+            const targets = [...sk.targets].sort((a, b) => a - b);
+            setHtml($('centerOpts'), !S.skinCenter ? '' :
+                `<div class="hint">ColumnStart ${fmt(centeredStart(previewV, sk.keys))} for ${sk.keys}K, now ${fmt(parseFloat(shownV.columnstart) || 136)}.</div>` +
+                (targets.length && !sk.pending
+                    ? `<div><button class="link"${sk.busy ? ' disabled' : ''} onclick="centerSkin()" title="Writes only ColumnStart (skin.ini is backed up first)">Center ${modeNames(targets)} only</button></div>`
+                    : ''));
+        }
+
+        // What the confirmation lists before anything is written into the skin
+        function confirmText(d, r, targets) {
+            const sk = S.skin;
             const plan = sk.plan;
-            const sharedNote = plan && plan.sharedOut.length ? ` Some images are also used by ${modeNames(plan.sharedOut)}, which is not ticked, and will change there too.` : '';
+            const sharedNote = plan.sharedOut.length ? ` Some images are also used by ${modeNames(plan.sharedOut)}, which is not ticked, and will change there too.` : '';
             const centerNote = (S.skinCenter ? ` The playfield is centered for ${S.aspect}.` : '') +
                 (S.cover.on ? ' A lane cover is saved too (StageBottom).' : '');
-            const ignored = S.mode === 'convert' ? skinIgnoredNote(d) : '';
-            if (!targets.length) {
-                html += '<p class="hint">Tick at least one key mode.</p>';
-            } else if (sk.pending === 'convert' && plan) {
+            const backupNote = `The old files and skin.ini are copied to <span class="mono">${BACKUP_DIR}\\&lt;date time&gt;</span> in the skin first.`;
+            if (sk.pending === 'convert') {
+                const ignored = skinIgnoredNote(d);
                 const lines = plan.modes.map(m => !m.u ? `${m.keys}K: no receptor files found, skipped`
                     : !m.jobs.length ? `${m.keys}K: uses the same ${m.list.length} files as above`
                     : `${m.keys}K: ${m.jobs.length} files from ${fmt(m.u.cw)} / ${fmt(m.u.hp)} (${m.u.typed ? 'entered' : m.u.from === 'ini' ? 'skin.ini' : 'estimate'})` +
                       (m.jobs.length < m.list.length ? `, ${m.list.length - m.jobs.length} more shared with a key mode above` : ''));
-                html += confirm(`Convert to ${fmt(d.ncw)} / ${fmt(d.nhp)}${d.offset ? `, offset ${d.offset > 0 ? '+' : ''}${fmt(d.offset)} px` : ''}?<br>` +
-                    lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote + (ignored && `<br><b>${ignored}</b><br>`), 'convertSkin', 'Convert');
-            } else if (sk.pending === 'make' && plan && r) {
-                const set = d.rotMode === 'set';
-                const mismatch = set ? targets.filter(k => k !== d.setDirs.length) : [];
-                html += confirm(`Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modeNames(targets)}?` +
-                    (mismatch.length ? ` ${modeNames(mismatch)} ${mismatch.length > 1 ? 'have' : 'has'} a different key count than the set, so ${mismatch.length > 1 ? 'they get' : 'it gets'} the default directions.` : '') +
-                    centerNote, 'makeSkin', 'Save');
-            } else if (S.mode === 'convert') {
-                html += (ignored && `<p class="hint">${ignored}</p>`) + `<button class="btn"${busy} onclick="askSkin('convert')">${sk.busy ? 'Reading…' : `Convert the receptors of ${modeNames(targets)}…`}</button>`;
-            } else if (S.mode === 'make') {
-                html += r ? `<div class="btn-row"><label class="choice"><input type="radio" name="skinSide" ${S.skinPressed ? '' : 'checked'} onchange="S.skinPressed = false; update()"> Unpressed (KeyImage)</label>` +
-                    `<label class="choice"><input type="radio" name="skinSide" ${S.skinPressed ? 'checked' : ''} onchange="S.skinPressed = true; update()"> Pressed (KeyImageD)</label></div>` +
-                    `<button class="btn"${busy} onclick="askSkin('make')">Save into ${modeNames(targets)}…</button>`
-                    : '<p class="hint">Load a square receptor image to save it into the skin.</p>';
+                return `<b>Tweak to ${fmt(d.ncw)} / ${fmt(d.nhp)}${d.offset ? `, offset ${d.offset > 0 ? '+' : ''}${fmt(d.offset)} px` : ''}?</b><br>` +
+                    lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote + (ignored && `<br><b>${ignored}</b><br>`) + ' ' + backupNote;
             }
-            if (S.skinCenter && targets.length && !sk.pending) {
-                html += ` <button class="btn"${busy} onclick="centerSkin()" title="Writes only ColumnStart (skin.ini is backed up first)">Center ${modeNames(targets)} only</button>`;
+            const set = d.rotMode === 'set';
+            const mismatch = set ? targets.filter(k => k !== d.setDirs.length) : [];
+            return `<b>Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modeNames(targets)}?</b>` +
+                (mismatch.length ? ` ${modeNames(mismatch)} ${mismatch.length > 1 ? 'have' : 'has'} a different key count than the set, so ${mismatch.length > 1 ? 'they get' : 'it gets'} the default directions.` : '') +
+                centerNote + ' ' + backupNote;
+        }
+
+        // The save bar's sentence: a headline and a second line
+        function barSay(title, sub = '') {
+            setHtml($('barText'), `<b>${escapeHtml(title)}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}`);
+        }
+
+        function renderBar(d, r) {
+            const sk = S.skin;
+            // A result stays up until something about the next save changes
+            if (sk && sk.msg) {
+                const now = JSON.stringify([S.mode, d.ncw, d.nhp, d.cw, d.hp, d.offset, d.name, d.fromSkin, d.pattern, d.rotMode, [...sk.targets], settingsJson(), S.skinPressed]);
+                sk.msg.at ??= now;
+                if (sk.msg.at !== now) sk.msg = null;
             }
-            const undo = sk.undo ? `<button class="btn"${busy} onclick="undoSave()">Undo last save</button>` : '';
-            if (sk.msg) html += `<div class="msg ${sk.msg.level}" style="margin-top:6px">${escapeHtml(sk.msg.text)}${undo && '<br>' + undo}</div>`;
-            else if (undo) html += `<p>${undo}</p>`;
-            html += `<p><button class="link" onclick="closeSkin()">Close skin</button></p>`;
-            setHtml(body, html);
+            const toSkin = !!(sk && sk.rec) && S.mode !== 'restore';
+            const busy = sk && sk.busy ? ' disabled' : '';
+            const targets = sk ? [...sk.targets].sort((a, b) => a - b) : [];
+            const pending = toSkin && targets.length && sk.pending === S.mode && sk.plan && (S.mode === 'convert' || r);
+            const msg = sk && sk.msg;
+            const done = msg && msg.level === 'ok';
+            const button = (label, call, extra = '') => `<button class="btn"${extra} onclick="${call}">${label}</button>`;
+            const primary = (label, call, extra = '') => `<button class="btn primary"${extra} onclick="${call}">${label}</button>`;
+            const undo = sk && sk.undo ? button('Undo last save', 'undoSave()', busy) : '';
+
+            const ignored = toSkin && S.mode === 'convert' && !pending && !done ? skinIgnoredNote(d) : '';
+            $('barNote').className = msg && msg.level === 'err' ? 'err' : '';
+            setHtml($('barNote'), escapeHtml(msg && msg.level === 'err' ? msg.text : ignored));
+            setHtml($('confirm'), pending ? confirmText(d, r, targets) : '');
+
+            show('apply', !!(sk && sk.rec) && !done && (toSkin || S.skinCenter));
+            if (sk && sk.rec) {
+                const counts = sk.ini.keyCounts();
+                $('applySummary').textContent = `Apply to: ${targets.length ? modeNames(targets) : 'nothing'}`;
+                setHtml($('applyList'), KEY_COUNTS.map(n => `<label class="choice" title="${counts.includes(n) ? '' : 'Not in skin.ini yet: a [Mania] section is added'}">` +
+                    `<input type="checkbox"${sk.targets.has(n) ? ' checked' : ''}${busy} onchange="toggleTarget(${n}, this.checked)"> ${n}K${counts.includes(n) ? '' : ' <span class="hint">+</span>'}</label>`).join(''));
+            }
+
+            if (done) {
+                const [, title, sub] = /^(.*?\.) (.*)$/s.exec(msg.text) || [null, msg.text, ''];
+                barSay(title, sub);
+                setHtml($('barActions'), undo || button('Done', 'clearResult()'));
+                return;
+            }
+
+            if (!toSkin) {
+                const n = r ? r.outputs.length + (S.cover.on && S.mode !== 'restore' ? 2 : 0) : 0;
+                const what = !r ? '' : (S.mode === 'restore' ? 'the restored image' : d.rotMode === 'set' ? `${d.setDirs.length} arrows` : 'the receptor') +
+                    ' at 1x and @2x' + (S.cover.on && S.mode !== 'restore' ? ', with the lane cover' : '');
+                if (r) barSay(`Save ${n} files: ${what}`, `${r.outputs[0].name}${n > 1 ? ` and ${n - 1} more` : ''}`);
+                else barSay('Nothing to save yet.', 'Load an image first.');
+                const off = r ? '' : ' disabled';
+                setHtml($('barActions'), undo +
+                    (S.mode === 'restore' ? button('Use in Make', 'useInMake()', `${off} title="Send the restored image to the Make tab, without saving it first"`)
+                        : button('Rename', 'renameFiles()', off)) +
+                    primary('Save ZIP', 'saveAll()', off));
+                return;
+            }
+
+            const set = d.rotMode === 'set';
+            const modes = targets.length ? modeNames(targets) : '';
+            const newVals = S.mode === 'convert' ? `${fmt(d.ncw)} / ${fmt(d.nhp)}` : `${fmt(d.cw)} / ${fmt(d.hp)}`;
+            const extras = (d.offset ? ` Receptors move ${fmt(Math.abs(d.offset))} px ${d.offset > 0 ? 'up' : 'down'}.` : '') +
+                (S.skinCenter ? ` Playfield centered for ${S.aspect}.` : '') + (S.cover.on ? ' Lane cover included.' : '');
+            const sub = (S.skinIni ? 'Updates skin.ini too.' : 'ColumnWidth and HitPosition in skin.ini stay.') + extras + ' The old files are backed up first.';
+            const exportOne = r ? button('Export one file', `saveOne(${r.outputs.indexOf(r.preview)})`, ' title="Save only the selected file, without touching the skin"') : '';
+            // Only the key mode on screen has its files counted; the confirmation counts them all
+            const onScreen = targets.length === 1 && targets[0] === sk.keys;
+            const noFiles = S.mode === 'convert' && onScreen && !sk.list.length;
+            if (!targets.length) barSay('Pick at least one key mode under “Apply to”.');
+            else if (noFiles) barSay(`No receptor files found in ${modes}.`, 'Pick another key mode.');
+            else if (S.mode === 'convert') {
+                barSay(onScreen ? `Tweak ${sk.list.length} files in ${modes} from ${r ? oldValuesText(r) : 'skin.ini'} to ${newVals}`
+                    : `Tweak the receptors of ${modes} to ${newVals}`, sub);
+            } else if (r) {
+                barSay(`Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modes}` +
+                    (S.skinIni ? ` at ${newVals}` : ''), sub);
+            } else barSay('Choose a square image to save it into the skin.');
+
+            const off = !targets.length || noFiles || (S.mode === 'make' && !r) ? ' disabled' : busy;
+            setHtml($('barActions'), pending
+                ? button('Cancel', 'cancelSkin()', busy) + primary(sk.busy ? 'Saving…' : S.mode === 'convert' ? 'Tweak' : 'Save', S.mode === 'convert' ? 'convertSkin()' : 'makeSkin()', `${busy} aria-describedby="confirm"`)
+                : undo + exportOne + primary(sk.busy ? 'Reading…' : S.mode === 'convert' ? 'Tweak skin' : 'Save into skin', `askSkin('${S.mode}')`, off));
+        }
+
+        function clearResult() {
+            S.skin.msg = null;
+            update();
+        }
+
+        // =====================================================================
+        // Etterna tab: the conversion itself is in etterna.js
+        // =====================================================================
+
+        const etternaName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
+
+        // Builds the noteskin when the skin, key mode or a setting changed. A slower, older build that
+        // finishes after a newer one is ignored.
+        async function buildEtterna() {
+            const sk = S.skin;
+            const opts = { name: etternaName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
+            const key = JSON.stringify([sk.keys, opts]);
+            // sk.ini is replaced after every save into the skin
+            if (S.et.key === key && S.et.ini === sk.ini) return;
+            const id = S.et.id + 1;
+            Object.assign(S.et, { id, key, ini: sk.ini, result: null, error: '' });
+            let result = null, error = '';
+            try {
+                result = await etternaSkin(sk, sk.keys, opts);
+            } catch (e) {
+                error = e && e.message ? e.message : String(e);
+            }
+            if (id !== S.et.id) return;
+            Object.assign(S.et, { result, error });
+            update();
+        }
+
+        function renderEtterna() {
+            const sk = S.skin;
+            const ready = !!(sk && sk.rec && ETTERNA_GAMES[sk.keys]);
+            show('panel', ready);
+            show('etBox', ready);
+            show('bar', ready && !onStart());
+            let message = '';
+            if (!sk) {
+                message = '<h2>Etterna noteskins are made from a whole skin</h2><p class="muted">Open an osu! skin folder to turn its notes, holds and receptors into a noteskin. The skin itself is not changed.</p>' +
+                    '<button class="btn primary" onclick="openSkin()">Open skin folder</button>';
+            } else if (sk.rec && !ready) {
+                const has = sk.ini.keyCounts().filter(k => ETTERNA_GAMES[k]);
+                message = `<h2>No Etterna noteskin for ${sk.keys}K</h2><p class="muted">Etterna noteskins are made for 4K and 7K here.` +
+                    (has.length ? '' : ' This skin has neither in skin.ini.') + '</p>' +
+                    has.map(k => `<button class="btn" onclick="pickKeys(${k})">Show ${k}K</button>`).join(' ');
+            }
+            setHtml($('etMsg'), message);
+            if (!ready) return;
+
+            if (document.activeElement !== $('inEtName')) $('inEtName').value = sk.etName ?? sk.name;
+            $('chkEtDown').checked = S.et.down;
+            $('chkEtSwap').checked = S.et.swap;
+            show('swapRow', sk.keys === 4);
+            buildEtterna();
+            const { result, error } = S.et;
+            setHtml($('etNotes'), result ? result.notes.map(n => `<p>${escapeHtml(n)}</p>`).join('') : '');
+
+            show('apply', false);
+            setHtml($('confirm'), '');
+            $('barNote').className = 'err';
+            setHtml($('barNote'), escapeHtml(error));
+            barSay(`Save “${etternaName()}” as an Etterna noteskin for ${sk.keys}K`, 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.');
+            setHtml($('barActions'), `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveNoteskin()">Save noteskin</button>`);
+            drawEtterna();
+        }
+
+        async function saveNoteskin() {
+            const result = S.et.result;
+            if (!result) return;
+            const name = `${cleanStem(result.name) || 'noteskin'}.zip`;
+            try {
+                if (await downloadBlob(await etternaZip(result), name)) showToast(`Saved ${name}`);
+            } catch (e) {
+                showToast(`Could not save the noteskin: ${e && e.message ? e.message : e}`);
+            }
+        }
+
+        // The open skin in osu!mania (left) next to the noteskin in Etterna (right)
+        function drawEtterna() {
+            const sk = S.skin;
+            if (!sk || !sk.rec || !ETTERNA_GAMES[sk.keys]) return;
+            const res = S.et.result;
+            if (!res) {
+                const g = prepCanvas($('cvEtterna'));
+                emptyText(g.ctx, g.W, g.H, S.et.error ? 'No preview' : 'Building the noteskin…');
+                return;
+            }
+            const widths = sk.rec.widths, hp = sk.rec.hp, n = sk.keys;
+            const lane = widths.reduce((a, b) => a + b, 0) / n; // Etterna's lanes are all alike
+            const f = fieldLayout($('cvEtterna'), [lane * n, lane * n]);
+            const { ctx, unit, Y } = f;
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+
+            // Noteskin images: 128 px is one lane, centered on the given point
+            const stamp = (img, cx, cy, px) => {
+                const k = px / 128;
+                ctx.drawImage(img, cx - img.width * k / 2, cy - img.height * k / 2, img.width * k, img.height * k);
+            };
+            // One note in the first column, one hold in the last. dir: which way the notes come from.
+            const notes = (xs, px, ys, dir, art) => {
+                const first = art(0), last = art(n - 1);
+                const cx = k => xs[k] + px[k] / 2;
+                stamp(first.note, cx(0), ys[0] + dir * 1.9 * px[0], px[0]);
+                const w = px[n - 1];
+                const head = ys[n - 1] + dir * 2.9 * w, tail = ys[n - 1] + dir * 5 * w;
+                const tileH = last.body.height * w / 128, tileW = last.body.width * w / 128;
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(cx(n - 1) - tileW / 2, Math.min(head, tail), tileW, Math.abs(tail - head));
+                ctx.clip();
+                for (let i = 0, from = Math.min(head, tail); tileH > 0 && i * tileH < Math.abs(tail - head); i++) {
+                    const y = Math.round(from + i * tileH);
+                    ctx.drawImage(last.body, cx(n - 1) - tileW / 2, y, tileW, Math.round(from + (i + 1) * tileH) - y);
+                }
+                ctx.restore();
+                stamp(last.tail, cx(n - 1), tail, w);
+                stamp(last.head, cx(n - 1), head, w);
+            };
+            const lefts = (x, px) => px.map((_, i) => x + px.slice(0, i).reduce((a, b) => a + b, 0));
+
+            // osu!mania: the skin's own receptors, at its HitPosition. With keys 2 and 3 swapped, the
+            // noteskin's lanes are swapped against the skin's columns.
+            const colsPx = widths.map(w => w * unit);
+            const xs = lefts(f.lefts[0], colsPx);
+            const swapped = sk.keys === 4 && S.et.swap;
+            drawField(f, f.lefts[0], colsPx, 'osu!mania', '#a4a4b0');
+            sk.rec.cols.forEach((c, i) => {
+                const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
+                if (!e) return;
+                const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
+                ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
+            });
+            notes(xs, colsPx, colsPx.map(w => Y(hp) - w / 2), -1, i => res.lanes[swapped ? [0, 2, 1, 3][i] : i]);
+            drawNoteAt(f, f.lefts[0], colsPx, hp);
+            drawHitLine(f, f.lefts[0], lane * n * unit, hp);
+
+            // Etterna: receptors where osu!'s note lands, mirrored to the top for upscroll
+            const lanePx = Array(n).fill(lane * unit);
+            const ex = lefts(f.lefts[1], lanePx);
+            const at = S.et.down ? hp - lane / 2 : 480 - (hp - lane / 2);
+            drawField(f, f.lefts[1], lanePx, 'Etterna', '#fff');
+            res.lanes.slice(0, n).forEach((art, i) => stamp(art.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]));
+            notes(ex, lanePx, Array(n).fill(Y(at)), S.et.down ? -1 : 1, i => res.lanes[i]);
         }
 
         // =====================================================================
@@ -2769,14 +3450,14 @@
         }
 
         function setupDropAndPaste() {
-            const zone = $('dropzone');
+            const zone = document.body;
             let depth = 0;
             const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
             document.addEventListener('dragenter', e => {
                 if (!hasFiles(e)) return;
                 e.preventDefault();
                 depth++;
-                zone.classList.add('active');
+                zone.classList.add('dragging');
             });
             document.addEventListener('dragover', e => {
                 if (!hasFiles(e)) return;
@@ -2785,13 +3466,13 @@
             });
             document.addEventListener('dragleave', () => {
                 depth = Math.max(0, depth - 1);
-                if (depth === 0) zone.classList.remove('active');
+                if (depth === 0) zone.classList.remove('dragging');
             });
             document.addEventListener('drop', e => {
                 if (!hasFiles(e)) return;
                 e.preventDefault();
                 depth = 0;
-                zone.classList.remove('active');
+                zone.classList.remove('dragging');
                 const files = Array.from(e.dataTransfer.files);
                 loadFile(files[0], files.slice(1));
             });
@@ -2819,7 +3500,9 @@
             const modes = Object.keys(MODES);
             const mode = modes[(modes.indexOf(S.mode) + step + modes.length) % modes.length];
             setMode(mode);
-            $(`tab-${mode}`).focus();
+            // A tool with nothing to work on shows the start screen: focus its card there
+            if (onStart()) document.querySelector(`.pick[onclick="startTool('${mode}')"]`)?.focus();
+            else $(`tab-${mode}`).focus();
         });
         $('selResize').addEventListener('change', e => { S.resize = e.target.value; update(); });
         $('selSharpen').addEventListener('change', e => { S.sharpen = parseFloat(e.target.value); update(); });
@@ -2857,15 +3540,12 @@
                 showToast('Output width set to note size, so every arrow direction comes out identical.');
             }
         }
-        document.querySelectorAll('input[name="rotMode"]').forEach(el => el.addEventListener('change', () => {
-            if (el.value === 'set') {
-                useSetMode();
-                syncInputs();
-                update();
-            } else {
-                setOption('rotMode', el.value);
-            }
-        }));
+        $('chkSet').addEventListener('change', e => {
+            if (!e.target.checked) return setOption('rotMode', 'one');
+            useSetMode();
+            syncInputs();
+            update();
+        });
         $('setDirs').addEventListener('change', e => {
             if (!e.target.classList.contains('setDir')) return;
             const d = cur();
@@ -2883,17 +3563,26 @@
             syncInputs();
             update();
         });
-        // Picking a key mode also makes it the one saved into (more can be ticked after)
-        $('selSkinKeys').addEventListener('change', e => {
-            const keys = +e.target.value;
-            S.skin.targets = new Set([keys]);
-            try { localStorage.setItem('skinKeys', keys); } catch { /* storage unavailable */ }
-            loadSkinKeys(keys);
+        $('selSkinKeys').addEventListener('change', e => pickKeys(+e.target.value));
+        $('chkCenter').addEventListener('change', e => { S.skinCenter = e.target.checked; update(); });
+        $('selAspect').addEventListener('change', e => { S.aspect = e.target.value; update(); });
+        $('chkSkinIni').addEventListener('change', e => { S.skinIni = e.target.checked; update(); });
+        $('sideUp').addEventListener('change', () => { S.skinPressed = false; update(); });
+        $('sideDown').addEventListener('change', () => { S.skinPressed = true; update(); });
+        $('inEtName').addEventListener('input', e => { S.skin.etName = e.target.value; update(); });
+        $('chkEtDown').addEventListener('change', e => { S.et.down = e.target.checked; update(); });
+        $('chkEtSwap').addEventListener('change', e => { S.et.swap = e.target.checked; update(); });
+        // The "Apply to" list closes like a menu: on Escape or a click elsewhere
+        document.addEventListener('click', e => { if ($('apply').open && !e.composedPath().includes($('apply'))) $('apply').open = false; });
+        $('apply').addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
+            $('apply').open = false;
+            $('applySummary').focus();
         });
         loadSettings();
         $('selResize').value = S.resize;
         $('selSharpen').value = String(S.sharpen);
-        // Lane cover options (shared by Make and Convert)
+        // Lane cover options (shared by Make and Tweak)
         $('chkCover').checked = S.cover.on;
         $('chkCover').addEventListener('change', e => { S.cover.on = e.target.checked; update(); });
         COVER_INPUTS.forEach(([id, key]) => {
@@ -2918,14 +3607,13 @@
             redrawQueued = true;
             requestAnimationFrame(() => {
                 redrawQueued = false;
+                if (S.mode === 'etterna') return drawEtterna();
                 const r = compute();
                 drawPreviews(r);
                 drawGame(r);
             });
         });
-        ro.observe($('cvBefore').parentElement);
-        ro.observe($('cvAfter').parentElement);
-        ro.observe($('cvGame').parentElement);
+        ['cvBefore', 'cvAfter', 'cvGame', 'cvEtterna'].forEach(id => ro.observe($(id).parentElement));
 
         setMode(S.mode);
 

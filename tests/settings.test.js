@@ -44,6 +44,7 @@ for (const [suffix, M, size] of [['', 1.6, 112], ['@2x', 3.2, 224]]) {
         const h = size + Math.round(48 * M);
         const bytes = await fakeImage(size, h, 2, 2, size - 2, size - 2);
         const run = loadPage();
+        run('setMode')('restore');
         await run('loadFile')(Object.assign(new Blob([bytes], { type: 'image/png' }), { name: `k${suffix}.png` }));
         run(`Object.assign(S.data.restore, { cw: 70, hp: 432, oneDir: 'left', preview: '0:${suffix ? '1x' : '2x'}' });
             Object.assign(S.data.make, { cw: 80, hp: 400, offset: 5 });`);

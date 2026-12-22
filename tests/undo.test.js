@@ -26,13 +26,13 @@ test('Undo after Convert restores every byte, once, and survives a key mode swit
     assert.deepEqual(changed(fs, before), ['k.png', 'kd.png', 'skin.ini']);
     const converted = new Map(fs.store);
     await run('loadSkinKeys')(4);
-    assert.match(run('$("skinBody").innerHTML'), /onclick="undoSave\(\)"/);
+    assert.match(run('$("barActions").innerHTML'), /onclick="undoSave\(\)"/);
 
     await run('undoSave')();
     ok(run);
     assert.deepEqual(changed(fs, before), []);
     assert.equal(run('S.skin.undo'), null);
-    assert.doesNotMatch(run('$("skinBody").innerHTML'), /undoSave/);
+    assert.doesNotMatch(run('$("barActions").innerHTML'), /undoSave/);
     // Same second: the first backup still holds the originals, the converted files went to a new folder
     for (const rel of before.keys()) {
         assert.deepEqual(fs.store.get(`_receptor backup/now/${rel}`), before.get(rel));
@@ -85,7 +85,7 @@ test('A save that fails half way can be undone, and so can an undo that fails', 
     await run('convertSkin')();
     assert.equal(run('S.skin.msg.level'), 'err');
     assert.deepEqual(changed(fs, before), ['k.png']);
-    assert.match(run('$("skinBody").innerHTML'), /onclick="undoSave\(\)"/);
+    assert.match(run('$("barActions").innerHTML'), /onclick="undoSave\(\)"/);
 
     failOn('k.png');
     await run('undoSave')();
