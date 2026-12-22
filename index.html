@@ -133,7 +133,7 @@
         .start-inner { margin: auto; width: 100%; max-width: 960px; display: grid; grid-template-columns: minmax(0, 512fr) minmax(0, 408fr); gap: 40px; align-items: center; }
         .start h2 { font-size: 24px; margin-bottom: 8px; }
         .start .card { background: var(--panel); border-radius: var(--radius-large); padding: 32px; }
-        .start svg { display: block; width: 100%; height: auto; border-radius: var(--radius); background: var(--field); margin-bottom: 24px; }
+        .start img { display: block; width: 100%; height: auto; border-radius: var(--radius); background: var(--field); margin-bottom: 24px; }
         .start .card p { color: var(--muted); margin-bottom: 20px; }
         .start .note { color: var(--muted-quiet); font-size: 13px; margin-top: 24px; }
         .start-pick { display: flex; flex-direction: column; gap: 12px; }
@@ -725,7 +725,7 @@
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
             // Etterna tab settings, and the noteskin built from them (id: the latest build)
-            et: { down: true, swap: false, id: 0, key: '', ini: null, result: null, error: '' },
+            et: { down: true, swap: false, id: 0, key: '', ini: null, result: null, osu: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -3238,26 +3238,28 @@
         // Etterna tab: the conversion itself is in etterna.js
         // =====================================================================
 
-        const etternaName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
+        const etName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
 
         // Builds the noteskin when the skin, key mode or a setting changed. A slower, older build that
         // finishes after a newer one is ignored.
         async function buildEtterna() {
             const sk = S.skin;
-            const opts = { name: etternaName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
+            const opts = { name: etName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
             const key = JSON.stringify([sk.keys, opts]);
             // sk.ini is replaced after every save into the skin
             if (S.et.key === key && S.et.ini === sk.ini) return;
             const id = S.et.id + 1;
-            Object.assign(S.et, { id, key, ini: sk.ini, result: null, error: '' });
-            let result = null, error = '';
+            Object.assign(S.et, { id, key, ini: sk.ini, result: null, osu: null, error: '' });
+            let result = null, osu = null, error = '';
             try {
                 result = await etternaSkin(sk, sk.keys, opts);
+                // The osu! side of the preview: always downscroll, with the skin's own key order
+                osu = opts.upscroll || opts.swap23 ? await etternaSkin(sk, sk.keys, { name: opts.name }) : result;
             } catch (e) {
                 error = e && e.message ? e.message : String(e);
             }
             if (id !== S.et.id) return;
-            Object.assign(S.et, { result, error });
+            Object.assign(S.et, { result, osu, error });
             update();
         }
 
@@ -3292,7 +3294,7 @@
             setHtml($('confirm'), '');
             $('barNote').className = 'err';
             setHtml($('barNote'), escapeHtml(error));
-            barSay(`Save “${etternaName()}” as an Etterna noteskin for ${sk.keys}K`, 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.');
+            barSay(`Save “${result ? result.name : etName()}” as an Etterna noteskin for ${sk.keys}K`, 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.');
             setHtml($('barActions'), `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveNoteskin()">Save noteskin</button>`);
             drawEtterna();
         }
@@ -3335,28 +3337,35 @@
                 const first = art(0), last = art(n - 1);
                 const cx = k => xs[k] + px[k] / 2;
                 stamp(first.note, cx(0), ys[0] + dir * 1.9 * px[0], px[0]);
-                const w = px[n - 1];
-                const head = ys[n - 1] + dir * 2.9 * w, tail = ys[n - 1] + dir * 5 * w;
-                const tileH = last.body.height * w / 128, tileW = last.body.width * w / 128;
-                ctx.save();
-                ctx.beginPath();
-                ctx.rect(cx(n - 1) - tileW / 2, Math.min(head, tail), tileW, Math.abs(tail - head));
-                ctx.clip();
-                for (let i = 0, from = Math.min(head, tail); tileH > 0 && i * tileH < Math.abs(tail - head); i++) {
-                    const y = Math.round(from + i * tileH);
-                    ctx.drawImage(last.body, cx(n - 1) - tileW / 2, y, tileW, Math.round(from + (i + 1) * tileH) - y);
-                }
-                ctx.restore();
-                stamp(last.tail, cx(n - 1), tail, w);
-                stamp(last.head, cx(n - 1), head, w);
+                const w = px[n - 1], k = w / 128;
+                const x = cx(n - 1), head = Math.round(ys[n - 1] + dir * 2.9 * w), length = 2.1 * w;
+                // Body and end cap run from the head toward the tail; their top row is the head's side
+                const from = Math.round(last.headOffset * w / 64), to = Math.round(length + last.tailOffset * w / 64);
+                const strip = (img, start, end, once) => {
+                    const h = img.height * k;
+                    ctx.save();
+                    ctx.translate(x, head);
+                    ctx.scale(1, dir === -1 ? -1 : 1);
+                    ctx.beginPath();
+                    ctx.rect(-w / 2, from, w, Math.max(0, end - from));
+                    ctx.clip();
+                    for (let y = start; y < end; y += h) {
+                        const at = Math.round(y);
+                        ctx.drawImage(img, -w / 2, at, w, Math.round(y + h) - at);
+                        if (once) break;
+                    }
+                    ctx.restore();
+                };
+                strip(last.body, from, to);
+                strip(last.cap, to, to + last.cap.height * k, true);
+                stamp(last.tail, x, head + dir * length, w);
+                stamp(last.head, x, head, w);
             };
             const lefts = (x, px) => px.map((_, i) => x + px.slice(0, i).reduce((a, b) => a + b, 0));
 
-            // osu!mania: the skin's own receptors, at its HitPosition. With keys 2 and 3 swapped, the
-            // noteskin's lanes are swapped against the skin's columns.
+            // osu!mania: the skin's own receptors, at its HitPosition
             const colsPx = widths.map(w => w * unit);
             const xs = lefts(f.lefts[0], colsPx);
-            const swapped = sk.keys === 4 && S.et.swap;
             drawField(f, f.lefts[0], colsPx, 'osu!mania', '#a4a4b0');
             sk.rec.cols.forEach((c, i) => {
                 const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
@@ -3364,8 +3373,7 @@
                 const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
                 ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
             });
-            notes(xs, colsPx, colsPx.map(w => Y(hp) - w / 2), -1, i => res.lanes[swapped ? [0, 2, 1, 3][i] : i]);
-            drawNoteAt(f, f.lefts[0], colsPx, hp);
+            notes(xs, colsPx, colsPx.map(w => Y(hp) - w / 2), -1, i => S.et.osu.lanes[i]);
             drawHitLine(f, f.lefts[0], lane * n * unit, hp);
 
             // Etterna: receptors where osu!'s note lands, mirrored to the top for upscroll

@@ -61,8 +61,8 @@ test('a noteskin build that was overtaken is ignored', async () => {
     await openSkin(run);
     const builds = [];
     const img = { width: 128, height: 128 };
-    const result = name => ({ name, notes: [name], lanes: Array(4).fill({ note: img, head: img, body: img, tail: img, receptor: img }) });
-    run('(build) => { globalThis.ETTERNA_GAMES = { 4: {}, 7: {} }; globalThis.etternaSkin = build; }')(
+    const result = name => ({ name, notes: [name], lanes: Array(4).fill({ note: img, head: img, body: img, tail: img, cap: img, receptor: img, headOffset: 0, tailOffset: 0 }) });
+    run('(build) => { globalThis.etternaSkin = build; }')(
         (sk, keys, opts) => new Promise(done => builds.push(() => done(result(opts.name)))));
 
     run("setMode('etterna')");
