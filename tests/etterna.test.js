@@ -28,7 +28,7 @@ async function skin(ini, extra = {}) {
     }
     return { ...files, ...extra };
 }
-const INI4 = '[Mania]\nKeys: 4\nColumnWidth: 64,64,64,64\nHitPosition: 400\n';
+const INI4 = '[General]\nVersion: 2.5\n[Mania]\nKeys: 4\nColumnWidth: 64,64,64,64\nHitPosition: 400\n';
 
 const file = (res, name) => res.files.find(f => f.path.endsWith(`/${name}`));
 const image = (res, name) => file(res, `${name} (doubleres).png`).canvas;
@@ -145,13 +145,14 @@ test('missing head and tail fall back to the note', async () => {
     assert.ok(res.notes.includes('All lanes: no hold tail image; the hold head is used.'));
 });
 
-test('a shorter tail is drawn mirrored in downscroll, ends where the note does, and moves the body end', async () => {
+test('a shorter tail is drawn mirrored in downscroll, ends where the note does, and leaves the body end alone', async () => {
     // 128×32 tail, art in its top quarter: 16 units tall against a 32 unit note
     const files = await skin(INI4, { 'mania-note1T.png': await png(128, 32, 0, 0, 128, 8) });
     const down = await convert(files);
     // Its box is bottom-aligned with the note's (0..32 px); mirrored, the art is at the bottom of it
     assert.deepStrictEqual(span(image(down, 'Left Hold Tail')), [24, 32]);
-    assert.match(file(down, 'metrics.ini').text, /\[Left\]\nStartDrawingHoldBodyOffsetFromHead=0\nStopDrawingHoldBodyOffsetFromTail=-8\n/);
+    // osu!stable ends the body half a head before the release point, whatever the tail's height
+    assert.strictEqual(down.lanes[0].tailOffset, 0);
     const upscroll = await convert(files, 4, { name: 'x', upscroll: true });
     assert.deepStrictEqual(span(image(upscroll, 'Left Hold Tail')), [-32, -24]);
     const noFlip = await convert({ ...files, 'skin.ini': INI4 + 'NoteFlipWhenUpsideDown: 0\n' }, 4, { name: 'x', upscroll: true });
@@ -189,42 +190,73 @@ test('a key listed twice: the last value wins', async () => {
 });
 
 test('a long body gives a tile whose ends meet', async () => {
-    // opaque down to the middle of the 64×64 slice that is used: top row and bottom row differ
-    const res = await convert(await skin(INI4, { 'mania-note1L.png': await png(64, 1000, 0, 0, 64, 500) }));
+    // opaque down to the middle of the slice that is used (rows 256 to 358): top row and bottom row differ
+    const res = await convert(await skin(INI4, { 'mania-note1L.png': await png(64, 1000, 0, 0, 64, 307) }));
     const body = image(res, 'Left Hold Body');
     assert.strictEqual(alpha(body, 64, 0), alpha(body, 64, 127));
-    assert.ok(res.notes.some(n => n.includes('long hold body')));
 });
 
-test('the end drawn at the top of a long body becomes the bottom cap when the tail is blank', async () => {
-    // 64 wide, so rows count double: transparent for 10 rows, narrow to row 30, then straight
+// A body image: clear rows, then a narrow end, then straight down to the bottom
+async function bodyImage(W, H, clear, straight) {
     const c = run('document').createElement('canvas');
-    c.width = 64;
-    c.height = 1000;
-    const { data } = c.getContext('2d').getImageData(0, 0, 64, 1000);
-    for (let y = 10; y < 1000; y++) data.fill(255, (y * 64 + (y < 30 ? 16 : 0)) * 4, (y * 64 + (y < 30 ? 48 : 64)) * 4);
-    const bytes = new Uint8Array(await (await new Promise(done => c.toBlob(done))).arrayBuffer());
-    const files = await skin(INI4, { 'mania-note1L.png': bytes, 'mania-note1T.png': await png(1, 1) });
-    const res = await convert(files);
-    // Rows 0..30 at 2 px each, head side first: the straight part, then the narrow end, then the clear rows
-    const cap = image(res, 'Left Hold Bottomcap');
-    assert.deepStrictEqual([cap.width, cap.height], [128, 60]);
-    assert.ok(alpha(cap, 64, 2) > 200 && alpha(cap, 64, 30) > 200 && alpha(cap, 64, 55) < 20);
-    assert.ok(alpha(cap, 4, 30) < 20);
-    assert.strictEqual(span(image(res, 'Left Hold Tail')), null);
-    // The blank 1×1 tail is a 64 unit square against a 32 unit note, so the body stops 16 units past the
-    // note's center toward the head, less the cap's 30
-    assert.strictEqual(res.lanes[0].tailOffset, -14);
-    assert.match(file(res, 'metrics.ini').text, /StopDrawingHoldBodyOffsetFromTail=-14\n/);
-    assert.ok(res.notes.some(n => n.startsWith('Left, Right: long hold body') && n.includes('becomes the bottom cap')));
-    const upscroll = await convert(files, 4, { name: 'x', upscroll: true });
-    assert.strictEqual(upscroll.lanes[0].tailOffset, -14);
-    // A tail with art of its own, or a stretched body, keeps the body as it was
-    for (const other of [{ ...files, 'mania-note1T.png': await png(128, 64) }, { ...files, 'skin.ini': INI4 + 'NoteBodyStyle: 0\n' }]) {
-        const kept = await convert(other);
-        assert.ok(kept.lanes[0].tailOffset >= 0);
-        assert.strictEqual(image(kept, 'Left Hold Bottomcap').height, 2);
+    c.width = W;
+    c.height = H;
+    const { data } = c.getContext('2d').getImageData(0, 0, W, H);
+    for (let y = clear; y < H; y++) {
+        const x = y < straight ? W / 4 : 0;
+        data.fill(255, (y * W + x) * 4, (y * W + W - x) * 4);
     }
+    return new Uint8Array(await (await new Promise(done => c.toBlob(done))).arrayBuffer());
+}
+
+test('percy bodies: the clear rows shorten the hold and the end becomes the bottom cap', async () => {
+    const files = await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 1000, 10, 30), 'mania-note1T.png': await png(1, 1) });
+    const res = await convert(files);
+    // A body row is 1/1.6 units, so 1.25 px here. Rows 10..30, head side first
+    const cap = image(res, 'Left Hold Bottomcap');
+    assert.deepStrictEqual([cap.width, cap.height], [128, 25]);
+    assert.ok(alpha(cap, 64, 2) > 200 && alpha(cap, 64, 22) > 200 && alpha(cap, 4, 12) < 20);
+    assert.strictEqual(span(image(res, 'Left Hold Tail')), null);
+    // 30 rows = 37.5 px = 18.75 units short of the tail's center; the size of the blank tail does not matter
+    assert.strictEqual(res.lanes[0].tailOffset, -19);
+    assert.match(file(res, 'metrics.ini').text, /StopDrawingHoldBodyOffsetFromTail=-19\n/);
+    assert.ok(res.notes.some(n => n.startsWith('Left, Right: percy hold body')));
+    assert.strictEqual((await convert(files, 4, { name: 'x', upscroll: true })).lanes[0].tailOffset, -19);
+    const offset = async change => (await convert({ ...files, ...change })).lanes[0].tailOffset;
+    assert.strictEqual(await offset({ 'mania-note1T.png': await png(128, 64) }), -19, 'a tail with art does not undo the gap');
+    const twice = await png(1, 1);
+    assert.strictEqual(await offset({ 'mania-note1L.png': twice, 'mania-note1L@2x.png': await bodyImage(128, 2000, 20, 60) }), -19, '@2x');
+    // Repeated from the head, or stretched, osu! does not show the top of the image at its own size
+    for (const style of ['NoteBodyStyle: 2', 'NoteBodyStyle: 0', 'NoteBodyStyle: 1\nNoteBodyStyle0: 0']) {
+        assert.strictEqual(await offset({ 'skin.ini': INI4 + style + '\n' }), 0, style);
+    }
+});
+
+test('a percy gap has the size it has in osu!stable', async () => {
+    // Measured in a 1080p recording: ColumnWidth 70, 148 px wide body, art from row 85. The hold's end was
+    // 119.5 screen px (53.1 units) below the body's start, which was half a head above the release point.
+    const res = await convert(await skin(INI4.replace('64,64,64,64', '70,70,70,70'), { 'mania-note1L.png': await bodyImage(148, 2000, 85, 85) }));
+    assert.strictEqual(res.lanes[0].tailOffset, -Math.round(53.125 / 70 * 64));
+    assert.strictEqual(res.lanes[0].cap.height, 2);
+});
+
+test('an end that fades over more than a lane is squeezed into one', async () => {
+    const res = await convert(await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 1000, 0, 200) }));
+    assert.strictEqual(res.lanes[0].cap.height, 128);
+    assert.strictEqual(res.lanes[0].tailOffset, -64);
+});
+
+test('a stretched body is one image that Etterna stretches too', async () => {
+    const files = await skin(INI4 + 'NoteBodyStyle: 0\n', { 'mania-note1L.png': await png(64, 400, 0, 0, 64, 200) });
+    const res = await convert(files);
+    const body = image(res, 'Left Hold Body');
+    assert.strictEqual(body.height, 512);
+    // Clear lower half in osu! downscroll is the head's side, which is this image's top
+    assert.ok(alpha(body, 64, 100) < 20 && alpha(body, 64, 400) > 200);
+    assert.match(file(res, 'metrics.ini').text, /\[Left\][^[]*UseStretchHolds=1/);
+    // Skin versions before 2.5 stretch unless they say otherwise
+    assert.ok((await convert({ ...files, 'skin.ini': INI4.replace('2.5', '2.4') })).lanes[0].stretched);
+    assert.ok(!(await convert({ ...files, 'skin.ini': INI4 })).lanes[0].stretched);
 });
 
 test('a receptor that covers the notes in osu! is reported', async () => {

@@ -147,36 +147,58 @@ function etternaRows(img, sy, sh, h) {
     return lanczosResample(slice, pad, sh, ETTERNA_W, h);
 }
 
-// The hold body as one tile: a square from the middle of a long image, or a short image stretched.
-function etternaBody(img, flip) {
+// osu! draws a hold body at its natural height: 1.6 image px (3.2 for @2x) per skin.ini unit, whatever the
+// column's width. Measured in osu!stable; notes do scale with the column. k: Etterna px per image row.
+const etternaRowScale = (img, px) => px / (img.tier === '2x' ? M2X : M1X);
+
+// How far down a tall body its end can reach. Past this it is taken to be straight.
+const etternaEndLimit = img => Math.min(img.H >> 1, img.W * 4);
+
+// Etterna repeats a body by texture wrapping, which needs a height that is a power of two
+const etternaPower = px => 2 ** Math.min(10, Math.max(4, Math.round(Math.log2(px))));
+
+// The hold body as one tile: a piece from below the end of a tall image, or a whole short one.
+function etternaBody(img, k, flip, tall) {
     if (!img || !img.ab) return etternaCanvas(ETTERNA_W);
-    const sh = Math.min(img.H, img.W);
-    const data = etternaRows(img, Math.floor((img.H - sh) / 2), sh, ETTERNA_W);
+    const sh = tall ? Math.min(img.H, Math.max(1, Math.round(ETTERNA_W / k))) : img.H;
+    const sy = tall ? Math.min(etternaEndLimit(img), img.H - sh) : 0;
+    const h = tall ? ETTERNA_W : etternaPower(sh * k);
+    const data = etternaRows(img, sy, sh, h);
     if (flip) etternaFlip(data);
     etternaSeam(data);
-    return etternaCanvas(ETTERNA_W, data);
+    return etternaCanvas(h, data);
 }
 
-// Skins often draw the hold's end (rounded, pointed, or starting late) at the top of a long body image
-// and leave the tail blank. How many rows that is, down to where the body turns straight.
+// NoteBodyStyle 0: the whole image, which Etterna stretches over the hold too (UseStretchHolds)
+function etternaStretched(img, k, flip) {
+    const h = etternaPower(img.H * k);
+    const data = etternaRows(img, 0, img.H, h);
+    if (flip) etternaFlip(data);
+    return etternaCanvas(h, data);
+}
+
+// Skins often draw the hold's end at the top of a very tall body image and leave the tail blank. With
+// clear rows above it ("percy" LNs) the hold looks shorter than it is. Returns how many rows are clear,
+// and the row where the body turns straight.
 function etternaEnd(img) {
-    const { W, H } = img;
+    const { W } = img;
     const px = srcPixels(img.canvas);
-    const mid = (H >> 1) * W * 4;
-    let rows = 0;
-    for (let y = 0; y < Math.min(H >> 1, W * 4); y++) {
+    const limit = etternaEndLimit(img), straight = limit * W * 4;
+    let rows = Math.min(limit, img.ab.top);
+    const clear = rows;
+    for (let y = clear; y < limit; y++) {
         let diff = 0;
-        for (let i = 0; i < W * 4; i++) diff += Math.abs(px[y * W * 4 + i] - px[mid + i]);
+        for (let i = 0; i < W * 4; i++) diff += Math.abs(px[y * W * 4 + i] - px[straight + i]);
         if (diff > 6 * W * 4) rows = y + 1;
     }
-    return rows;
+    return { clear, rows };
 }
 
-// Those rows as Etterna's Bottomcap, drawn past the body's tail end and clipped at the head like osu!'s
-// body. Head side first, like the body tile.
-function etternaCap(img, rows) {
-    const h = Math.max(1, Math.round(rows * ETTERNA_W / img.W));
-    const data = etternaRows(img, 0, rows, h);
+// The rows between those as Etterna's Bottomcap, which it draws past the body's end. Head side first, like
+// the body tile.
+function etternaCap(img, { clear, rows }, h) {
+    if (rows === clear) return etternaCanvas(2);
+    const data = etternaRows(img, clear, rows - clear, h);
     etternaFlip(data);
     return etternaCanvas(h, data);
 }
@@ -227,9 +249,9 @@ async function etternaSkin(sk, keys, opts = {}) {
     const hp = Math.min(480, Math.max(240, rec.hp)); // osu!'s own limits
     const kinds = defaultKeyImages(keys).map(n => n.replace('mania-key', ''));
     const general = sk.ini.sections().find(s => s[0].toLowerCase() === 'general');
-    const version = general && sk.ini.values(general.slice(1)).version;
-    // Stretched bodies (skin versions before 2.5 by default) scale their end with the hold's length
-    const stretched = v.notebodystyle === '0' || (v.notebodystyle === undefined && parseFloat(version) < 2.5);
+    const version = (general && sk.ini.values(general.slice(1)).version) || '1.0';
+    // How bodies fill a hold: 0 stretched, 1 repeated from the tail, 2 repeated from the head
+    const bodyStyle = col => v[`notebodystyle${col}`] ?? v.notebodystyle ?? (parseFloat(version) < 2.5 ? '0' : '1');
 
     const said = new Map(); // message → lanes it applies to
     const say = (lane, text) => said.set(text, [...(said.get(text) || []), lane]);
@@ -289,17 +311,24 @@ async function etternaSkin(sk, keys, opts = {}) {
         // osu! shows the tail mirrored in downscroll; the body is mirrored for Etterna's head-to-tail texture
         const flipTail = !up || flags('t') === '0';
         const flipBody = !up || flags('l') !== '0';
-        // The body runs from the head's center to the tail's: how far those are from the note's center
-        const offset = (img, extra = 0) => Math.max(-480, Math.min(480, Math.round((tall(img) - noteH) / 4 - extra)));
+        // The body starts at the head's center and is as long as the hold, so it stops half a head (not half a
+        // tail) before the release point. How far that is from the note's center, in Etterna units.
+        const middle = (tall(head) - noteH) / 4;
+        const offset = units => Math.max(-480, Math.min(480, Math.round(units)));
 
-        // With a blank tail, a long body's own end starts at the tail's center, like the body in osu!
-        const rows = body && body.H > body.W * 2 ? etternaEnd(body) : 0;
-        const capped = rows > 0 && !tail.ab && !stretched && flipBody;
-        const cap = capped ? etternaCap(body, rows) : etternaCanvas(2);
-        if (rows) {
-            say(name, capped ? 'long hold body: a piece from its middle repeats, and the end drawn at its top becomes the bottom cap.'
-                : 'long hold body: a piece from its middle repeats, so the shaped or faded end in it is not carried over.');
-        }
+        const style = bodyStyle(l.col);
+        const stretched = !!(body && body.ab) && style === '0';
+        const long = !!(body && body.ab) && !stretched && body.H > body.W * 2;
+        const k = body ? etternaRowScale(body, px) : 1;
+        const end = long && style !== '2' && flipBody ? etternaEnd(body) : { clear: 0, rows: 0 };
+        // Etterna downscroll hides a hold's body and cap while the hold is shorter than what the end takes
+        // up, so an end that fades over more than a lane is squeezed into one.
+        const endPx = Math.round((end.rows - end.clear) * k);
+        const capPx = end.rows > end.clear ? Math.min(ETTERNA_W, Math.max(1, endPx)) : 0;
+        const cap = etternaCap(body, end, capPx);
+        const hidden = (end.clear * k + capPx) / 2;
+        if (end.clear) say(name, 'percy hold body: holds look shorter by its clear rows, as in osu!.');
+        if (endPx > capPx) say(name, 'the hold\'s end fades over more than one lane; it is squeezed into one.');
 
         const center = hp - noteH / px / 2; // where a note's center is when hit, from the top of the screen
         const key = img => {
@@ -330,14 +359,15 @@ async function etternaSkin(sk, keys, opts = {}) {
             button: name,
             note: noteCanvas,
             head: place(head),
-            body: body ? etternaBody(body, flipBody) : l.unreadable ? etternaBar() : etternaCanvas(ETTERNA_W),
+            body: stretched ? etternaStretched(body, k, flipBody) : body ? etternaBody(body, k, flipBody, long) : l.unreadable ? etternaBar() : etternaCanvas(ETTERNA_W),
             tail: place(tail, flipTail),
             cap,
             receptor,
             pressed,
             // Where the body starts and stops, in Etterna units from the head's / tail's center toward the tail
-            headOffset: offset(head),
-            tailOffset: offset(tail, capped ? cap.height / 2 : 0)
+            headOffset: offset(middle),
+            tailOffset: offset(middle - hidden),
+            stretched
         };
     });
 
@@ -346,8 +376,9 @@ async function etternaSkin(sk, keys, opts = {}) {
     let metrics = '[Global]\nFallbackNoteSkin=common\n\n[NoteDisplay]\nStartDrawingHoldBodyOffsetFromHead=0\n' +
         'StopDrawingHoldBodyOffsetFromTail=0\nFlipHeadAndTailWhenReverse=1\nFlipHoldBodyWhenReverse=1\n';
     for (const l of out) {
-        if (l.headOffset || l.tailOffset) {
-            metrics += `\n[${l.button}]\nStartDrawingHoldBodyOffsetFromHead=${l.headOffset}\nStopDrawingHoldBodyOffsetFromTail=${l.tailOffset}\n`;
+        if (l.headOffset || l.tailOffset || l.stretched) {
+            metrics += `\n[${l.button}]\nStartDrawingHoldBodyOffsetFromHead=${l.headOffset}\nStopDrawingHoldBodyOffsetFromTail=${l.tailOffset}\n` +
+                (l.stretched ? 'UseStretchHolds=1\n' : '');
         }
     }
     const files = [

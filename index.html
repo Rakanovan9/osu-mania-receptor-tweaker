@@ -3373,16 +3373,16 @@
                 ctx.drawImage(img, cx - img.width * k / 2, cy - img.height * k / 2, img.width * k, img.height * k);
             };
             // One note in the first column, one hold in the last. dir: which way the notes come from.
-            const notes = (xs, px, ys, dir, art) => {
+            const notes = (xs, px, ys, dir, art) => { // the hold is as long as the screen allows
                 const first = art(0), last = art(n - 1);
                 const cx = k => xs[k] + px[k] / 2;
                 stamp(first.note, cx(0), ys[0] + dir * 1.9 * px[0], px[0]);
                 const w = px[n - 1], k = w / 128;
-                const x = cx(n - 1), head = Math.round(ys[n - 1] + dir * 2.9 * w), length = 2.1 * w;
+                const x = cx(n - 1), head = Math.round(ys[n - 1] + dir * 2.9 * w);
+                const length = Math.max(1.5 * w, Math.min(3.6 * w, (hp - lane / 2) * unit - 3.3 * w));
                 // Body and end cap run from the head toward the tail; their top row is the head's side
                 const from = Math.round(last.headOffset * w / 64), to = Math.round(length + last.tailOffset * w / 64);
-                const strip = (img, start, end, once) => {
-                    const h = img.height * k;
+                const strip = (img, start, end, h = img.height * k) => {
                     ctx.save();
                     ctx.translate(x, head);
                     ctx.scale(1, dir === -1 ? -1 : 1);
@@ -3392,12 +3392,11 @@
                     for (let y = start; y < end; y += h) {
                         const at = Math.round(y);
                         ctx.drawImage(img, -w / 2, at, w, Math.round(y + h) - at);
-                        if (once) break;
                     }
                     ctx.restore();
                 };
-                strip(last.body, from, to);
-                strip(last.cap, to, to + last.cap.height * k, true);
+                strip(last.body, from, to, last.stretched ? to - from : undefined);
+                strip(last.cap, to, to + last.cap.height * k);
                 stamp(last.tail, x, head + dir * length, w);
                 stamp(last.head, x, head, w);
             };
