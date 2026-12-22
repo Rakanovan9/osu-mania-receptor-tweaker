@@ -69,6 +69,8 @@ function loadPage(storage = {}) {
     ctx.window = ctx;
     ctx.addEventListener = () => {};
     vm.runInContext(script, ctx);
+    const etterna = path.join(__dirname, '..', 'etterna.js');
+    if (fs.existsSync(etterna)) vm.runInContext(fs.readFileSync(etterna, 'utf8'), ctx);
     ctx.readImage = async blob => {
         const b = new Uint8Array(await blob.arrayBuffer());
         const [w, h] = new Uint16Array(b.buffer.slice(0, 4));

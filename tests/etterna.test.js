@@ -1,0 +1,273 @@
+// The Etterna noteskin made from a skin: the files the game would find, their geometry and the fallbacks.
+const test = require('node:test');
+const assert = require('node:assert');
+const { loadPage, fakeImage, fakeSkin } = require('./load.js');
+
+const run = loadPage();
+const png = (w, h, l = 0, t = 0, r = w, b = h) => fakeImage(w, h, l, t, r, b);
+const plain = x => JSON.parse(JSON.stringify(x)); // values made inside the page's realm
+
+async function convert(files, keys = 4, opts = { name: 'My skin' }) {
+    const fs = fakeSkin(files);
+    const before = [...fs.store].map(([k, v]) => [k, v.join()]);
+    fs.write = async () => assert.fail('the skin was written to');
+    const ini = run('b => new SkinIni(b)')(await fs.read('skin.ini'));
+    const res = await run('etternaSkin')({ fs, ini }, keys, opts);
+    assert.deepStrictEqual([...fs.store].map(([k, v]) => [k, v.join()]), before);
+    return res;
+}
+
+// A skin with every image osu! would look for by default
+async function skin(ini, extra = {}) {
+    const files = { 'skin.ini': ini };
+    for (const k of ['1', '2', 'S']) {
+        for (const s of ['', 'H', 'T']) files[`mania-note${k}${s}.png`] = await png(128, 64);
+        files[`mania-note${k}L.png`] = await png(64, 300);
+        files[`mania-key${k}.png`] = await png(100, 160, 0, 0, 100, 16);
+        files[`mania-key${k}D.png`] = await png(100, 160);
+    }
+    return { ...files, ...extra };
+}
+const INI4 = '[Mania]\nKeys: 4\nColumnWidth: 64,64,64,64\nHitPosition: 400\n';
+
+const file = (res, name) => res.files.find(f => f.path.endsWith(`/${name}`));
+const image = (res, name) => file(res, `${name} (doubleres).png`).canvas;
+const alpha = (c, x, y) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data[(y * c.width + x) * 4 + 3];
+// First and last row with anything in it, from the canvas's middle row
+function span(c) {
+    const rows = [...Array(c.height).keys()].filter(y => alpha(c, 64, y) > 128);
+    return rows.length ? [rows[0] - c.height / 2, rows.at(-1) + 1 - c.height / 2] : null;
+}
+
+// ---- Etterna's lookup: NoteSkinManager::GetPath over the fallback folders, with NoteSkin.lua's Redir ----
+
+// File names of the skins that are searched after ours (NoteSkins/common/common, NoteSkins/dance/default)
+const COMMON = ['Fallback Explosion.lua', 'Fallback Receptor.lua', 'Fallback Tap Mine 8x1.png', 'Fallback Tap Note 4x1.png',
+    'Fallback Tap Lift 4x1.png', 'Fallback Tap Fake 4x1.png', 'Fallback Hold Body active.png', 'Fallback HitMine Explosion.png',
+    'Fallback Hold Tail Active.redir', 'Fallback Go Receptor.redir', '_blank.png'];
+const DEFAULT = ['Down Receptor.lua', 'Down Tap Note.lua', 'Down Tap Lift.lua', 'Down Hold Body Active (doubleres).png',
+    'Down Hold TopCap Active (doubleres).png',
+    'Down Hold BottomCap Active (doubleres).png', 'Down Tap Explosion Bright.redir'];
+
+const BLANK = new Set(['Hold Explosion', 'Roll Explosion']);
+for (const s of ['Active', 'Inactive']) for (const k of ['Hold', 'Roll']) BLANK.add(`${k} Topcap ${s}`);
+for (const n of ['Tap Explosion', 'Held Explosion']) for (const s of ['Bright', 'Dim']) BLANK.add(`${n} ${s}`);
+
+const ELEMENTS = ['Tap Note', 'Tap Mine', 'Tap Lift', 'Tap Fake', 'Receptor', 'Explosion', 'Hold Explosion', 'Roll Explosion',
+    'Tap Explosion Bright', 'Tap Explosion Dim', 'Held Explosion Bright', 'Held Explosion Dim', 'HitMine Explosion'];
+for (const k of ['Hold', 'Roll']) {
+    for (const p of ['Head', 'Topcap', 'Body', 'Bottomcap', 'Tail']) ELEMENTS.push(`${k} ${p} Active`, `${k} ${p} Inactive`);
+}
+
+function redir(button, element) {
+    if (element === 'Receptor') return ['', 'Fallback Receptor'];
+    element = element.replace(/ (Active|Inactive)$/, '').replace(/^Roll /, 'Hold ');
+    return [button, element === 'Tap Lift' || element === 'Tap Fake' ? 'Tap Note' : element];
+}
+
+function getPath(dirs, button, element) {
+    const find = prefix => {
+        for (const [i, dir] of dirs.entries()) {
+            const m = dir.filter(f => f.toLowerCase().startsWith(prefix.toLowerCase()));
+            assert.ok(m.length <= 1, `several files match "${prefix}": ${m}`);
+            if (m.length) return { dir: i, file: m[0] };
+        }
+        return null;
+    };
+    return find(button ? `${button} ${element}` : element) || (button ? find(`Fallback ${element}`) : null);
+}
+
+for (const [keys, game] of [[4, 'dance'], [7, 'kb7']]) {
+    test(`${keys}K: the game finds exactly one file for everything it asks for`, async () => {
+        const ini = `[Mania]\nKeys: ${keys}\n`;
+        const res = await convert(await skin(ini), keys);
+        const buttons = plain(run('ETTERNA_GAMES')[keys].lanes);
+        assert.strictEqual(res.game, game);
+        assert.strictEqual(res.files.length, 3 + keys * 7);
+        assert.ok(res.files.every(f => f.path.startsWith(`NoteSkins/${game}/My_skin/`)));
+        const ours = res.files.map(f => f.path.split('/').pop());
+        const dirs = [ours, COMMON, DEFAULT, COMMON];
+        for (const button of buttons) {
+            for (const element of ELEMENTS) {
+                if (BLANK.has(element)) continue;
+                const [b, e] = redir(button, element);
+                const found = getPath(dirs, b, e);
+                assert.ok(found, `${button} ${element}: nothing found`);
+                const fromCommon = element === 'Tap Mine' || element === 'Explosion' || element === 'HitMine Explosion';
+                assert.strictEqual(found.dir === 0, !fromCommon, `${button} ${element}: ${found.file}`);
+            }
+            // What our Receptor.lua loads
+            for (const element of ['Go Receptor', 'Pressed Receptor']) {
+                assert.strictEqual(getPath(dirs, button, element).file, `${button} ${element} (doubleres).png`);
+            }
+        }
+        assert.match(file(res, 'metrics.ini').text, /^\[Global\]\nFallbackNoteSkin=common\n/);
+        assert.match(file(res, 'NoteSkin.lua').text, /return "", "Fallback Receptor"/);
+        for (const name of BLANK) assert.ok(!ours.some(f => f.includes(name)));
+        assert.strictEqual(res.lanes.length, keys);
+        assert.strictEqual(res.lanes[0].button, buttons[0]);
+        assert.strictEqual(res.lanes[0].note, image(res, `${buttons[0]} Tap Note`));
+    });
+}
+
+test('note and receptor centers line up for HitPosition, and the images have osu!\'s proportions', async () => {
+    const res = await convert(await skin(INI4));
+    const note = image(res, 'Left Tap Note');
+    // 128×64 on a 64-unit column: 32 units tall, hit with its center 16 above HitPosition 400
+    assert.deepStrictEqual([note.width, note.height], [128, 64]);
+    assert.deepStrictEqual(span(note), [-32, 32]);
+    // The key image is 100 units tall from the screen bottom (480): its opaque part is y 380..390,
+    // that is -4..6 units around the note's center at 384, at 2 px per unit
+    const rec = image(res, 'Left Go Receptor');
+    assert.deepStrictEqual([rec.width, rec.height], [128, 24]);
+    assert.deepStrictEqual(span(rec), [-8, 12]);
+    assert.deepStrictEqual([image(res, 'Left Hold Body').width, image(res, 'Left Hold Body').height], [128, 128]);
+    assert.ok(!file(res, 'metrics.ini').text.includes('[Left]'));
+});
+
+test('@2x is preferred, and an "@2x" written in skin.ini is ignored', async () => {
+    const files = await skin(INI4 + 'NoteImage0: big@2x\nKeyImage0: key@2x\n', {
+        'big.png': await png(128, 128), 'big@2x.png': await png(256, 64), 'key@2x.png': await png(200, 320, 0, 0, 200, 32)
+    });
+    const res = await convert(files);
+    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
+    // Same size on screen as the 1x key; the note is now 16 units tall, so its center is at 392
+    assert.deepStrictEqual(span(image(res, 'Left Go Receptor')), [-24, -4]);
+});
+
+test('missing head and tail fall back to the note', async () => {
+    const files = await skin(INI4);
+    for (const k of ['1', '2']) for (const s of ['H', 'T']) delete files[`mania-note${k}${s}.png`];
+    const res = await convert(files);
+    assert.strictEqual(image(res, 'Left Hold Head').height, 64);
+    assert.strictEqual(image(res, 'Left Hold Tail').height, 64);
+    assert.ok(res.notes.includes('All lanes: no hold head image; the note is used.'));
+    assert.ok(res.notes.includes('All lanes: no hold tail image; the hold head is used.'));
+});
+
+test('a shorter tail is drawn mirrored in downscroll, ends where the note does, and moves the body end', async () => {
+    // 128×32 tail, art in its top quarter: 16 units tall against a 32 unit note
+    const files = await skin(INI4, { 'mania-note1T.png': await png(128, 32, 0, 0, 128, 8) });
+    const down = await convert(files);
+    // Its box is bottom-aligned with the note's (0..32 px); mirrored, the art is at the bottom of it
+    assert.deepStrictEqual(span(image(down, 'Left Hold Tail')), [24, 32]);
+    assert.match(file(down, 'metrics.ini').text, /\[Left\]\nStartDrawingHoldBodyOffsetFromHead=0\nStopDrawingHoldBodyOffsetFromTail=-8\n/);
+    const upscroll = await convert(files, 4, { name: 'x', upscroll: true });
+    assert.deepStrictEqual(span(image(upscroll, 'Left Hold Tail')), [-32, -24]);
+    const noFlip = await convert({ ...files, 'skin.ini': INI4 + 'NoteFlipWhenUpsideDown: 0\n' }, 4, { name: 'x', upscroll: true });
+    // Not flipped in osu!: the art stays where downscroll had it, inside the box top-aligned with the note's
+    assert.deepStrictEqual(span(image(noFlip, 'Left Hold Tail')), [-8, 0]);
+});
+
+test('animated images use their first frame', async () => {
+    const res = await convert(await skin(INI4 + 'NoteImage0: anim\n', {
+        'anim-0.png': await png(128, 32), 'anim-1.png': await png(128, 128), 'anim.png': await png(128, 96)
+    }));
+    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
+    assert.ok(res.notes.includes('Left: animated images: only the first frame is used.'));
+});
+
+test('1×1 images are blank on purpose, missing ones are substituted and reported', async () => {
+    const files = await skin(INI4 + 'NoteImage1L: nothing\nKeyImage2: nothing\nKeyImage3: blank\n', { 'blank.png': await png(1, 1) });
+    files['mania-note1T.png'] = await png(1, 1);
+    const res = await convert(files);
+    assert.strictEqual(span(image(res, 'Left Hold Tail')), null);
+    assert.strictEqual(span(image(res, 'Right Go Receptor')), null);
+    assert.ok(res.notes.some(n => n.startsWith('Right: the receptor image is blank')));
+    assert.ok(res.notes.includes('Down: no hold body image; another lane\'s body is used.'));
+    assert.ok(res.notes.includes('Up: no receptor image; a faded note stands in.'));
+    const faded = image(res, 'Up Go Receptor');
+    assert.strictEqual(alpha(faded, 64, faded.height / 2), 89);
+});
+
+test('a key listed twice: the last value wins', async () => {
+    const res = await convert(await skin(INI4 + 'NoteImage0: a\nNoteImage0: b\nColumnWidth: 128\n', {
+        'a.png': await png(128, 128), 'b.png': await png(128, 32)
+    }));
+    // The last ColumnWidth (128) is also the note height scale: 32/128 × 128 units at 1 px per unit
+    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
+});
+
+test('a long body gives a tile whose ends meet', async () => {
+    // opaque down to the middle of the 64×64 slice that is used: top row and bottom row differ
+    const res = await convert(await skin(INI4, { 'mania-note1L.png': await png(64, 1000, 0, 0, 64, 500) }));
+    const body = image(res, 'Left Hold Body');
+    assert.strictEqual(alpha(body, 64, 0), alpha(body, 64, 127));
+    assert.ok(res.notes.some(n => n.includes('long hold body')));
+});
+
+test('the end drawn at the top of a long body becomes the bottom cap when the tail is blank', async () => {
+    // 64 wide, so rows count double: transparent for 10 rows, narrow to row 30, then straight
+    const c = run('document').createElement('canvas');
+    c.width = 64;
+    c.height = 1000;
+    const { data } = c.getContext('2d').getImageData(0, 0, 64, 1000);
+    for (let y = 10; y < 1000; y++) data.fill(255, (y * 64 + (y < 30 ? 16 : 0)) * 4, (y * 64 + (y < 30 ? 48 : 64)) * 4);
+    const bytes = new Uint8Array(await (await new Promise(done => c.toBlob(done))).arrayBuffer());
+    const files = await skin(INI4, { 'mania-note1L.png': bytes, 'mania-note1T.png': await png(1, 1) });
+    const res = await convert(files);
+    // Rows 0..30 at 2 px each, head side first: the straight part, then the narrow end, then the clear rows
+    const cap = image(res, 'Left Hold Bottomcap');
+    assert.deepStrictEqual([cap.width, cap.height], [128, 60]);
+    assert.ok(alpha(cap, 64, 2) > 200 && alpha(cap, 64, 30) > 200 && alpha(cap, 64, 55) < 20);
+    assert.ok(alpha(cap, 4, 30) < 20);
+    assert.strictEqual(span(image(res, 'Left Hold Tail')), null);
+    // The blank 1×1 tail is a 64 unit square against a 32 unit note, so the body stops 16 units past the
+    // note's center toward the head, less the cap's 30
+    assert.strictEqual(res.lanes[0].tailOffset, -14);
+    assert.match(file(res, 'metrics.ini').text, /StopDrawingHoldBodyOffsetFromTail=-14\n/);
+    assert.ok(res.notes.some(n => n.startsWith('Left, Right: long hold body') && n.includes('becomes the bottom cap')));
+    const upscroll = await convert(files, 4, { name: 'x', upscroll: true });
+    assert.strictEqual(upscroll.lanes[0].tailOffset, -14);
+    // A tail with art of its own, or a stretched body, keeps the body as it was
+    for (const other of [{ ...files, 'mania-note1T.png': await png(128, 64) }, { ...files, 'skin.ini': INI4 + 'NoteBodyStyle: 0\n' }]) {
+        const kept = await convert(other);
+        assert.ok(kept.lanes[0].tailOffset >= 0);
+        assert.strictEqual(image(kept, 'Left Hold Bottomcap').height, 2);
+    }
+});
+
+test('a receptor that covers the notes in osu! is reported', async () => {
+    const res = await convert(await skin(INI4, { 'mania-key1.png': await png(64, 768) }));
+    assert.ok(res.notes.some(n => n.includes('draws it over the notes')));
+});
+
+test('swap23 gives Down and Up each other\'s osu! lane, in 4K only', async () => {
+    const files = await skin(INI4 + 'NoteImage1: two\nNoteImage2: three\n', { 'two.png': await png(128, 32), 'three.png': await png(128, 96) });
+    assert.strictEqual(image(await convert(files), 'Down Tap Note').height, 32);
+    const res = await convert(files, 4, { name: 'x', swap23: true });
+    assert.strictEqual(image(res, 'Down Tap Note').height, 96);
+    assert.strictEqual(image(res, 'Up Tap Note').height, 32);
+    assert.strictEqual(image(res, 'Left Tap Note').height, 64);
+    const seven = await convert(await skin('[Mania]\nKeys: 7\nNoteImage1: two\n', { 'two.png': await png(128, 32) }), 7, { name: 'x', swap23: true });
+    assert.ok(image(seven, 'Key2 Tap Note').height < image(seven, 'Key3 Tap Note').height);
+});
+
+test('the folder name is safe for Windows and for Etterna\'s option strings', () => {
+    const name = run('etternaName');
+    assert.strictEqual(name('Rakanovan Circle 2026'), 'Rakanovan_Circle_2026');
+    assert.strictEqual(name(' - a<b>:"c"/d\\e|f?g*, h. '), 'a_b_c_d_e_f_g_h');
+    assert.strictEqual(name('boj!mania [v2.0]...'), 'boj_mania_v2.0');
+    assert.strictEqual(name('薄磗（紫面頭）'), '薄磗_紫面頭');
+    for (const taken of ['default', 'Dark', 'CON', 'c500', '2.5x']) assert.strictEqual(name(taken), `osu-${taken}`);
+    assert.strictEqual(name('...'), 'osu-skin');
+    assert.ok(name('a'.repeat(200)).length <= 60);
+});
+
+test('a skin without the key mode or without note images is refused', async () => {
+    await assert.rejects(convert(await skin(INI4), 7), /no \[Mania\] section for 7K/);
+    await assert.rejects(convert({ 'skin.ini': INI4 }), /No 4K note images/);
+    await assert.rejects(convert(await skin('[Mania]\nKeys: 5\n'), 5), /Only 4K and 7K/);
+});
+
+test('the ZIP holds every file under NoteSkins', async () => {
+    const res = await convert(await skin(INI4));
+    run('z => { globalThis.JSZip = z }')(class {
+        constructor() { this.files = []; }
+        file(path, data) { this.files.push([path, data.length]); }
+        async generateAsync() { return this.files; }
+    });
+    const zipped = await run('etternaZip')(res);
+    assert.deepStrictEqual(Array.from(zipped, f => f[0]), Array.from(res.files, f => f.path));
+    assert.ok(zipped.every(f => f[1] > 0));
+});
