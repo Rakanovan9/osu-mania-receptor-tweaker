@@ -73,10 +73,9 @@ test('cleanStem removes characters Windows does not allow', () => {
     assert.equal(run('cleanStem')('a<b>c:d"e/f|g?h*i. .'), 'a_b_c_d_e_f_g_h_i');
 });
 
-test('cleanStem removes backslashes too',
-    { todo: 'bug: the regex at index.html:860 has "\\|" (an escaped pipe), so "\\" is not replaced' }, () => {
-        assert.equal(run('cleanStem')('a\\b'), 'a_b');
-    });
+test('cleanStem removes backslashes too', () => {
+    assert.equal(run('cleanStem')('a\\b'), 'a_b');
+});
 
 test('keys with the same name get their key number', async () => {
     const d = await load('make', 128, 128, { cw: 80, hp: 420, rotMode: 'set', setDirs: ['left', 'up'], pattern: 'key' });

@@ -685,7 +685,8 @@
         function usedValues(d) {
             const hasIni = d.cw != null && d.hp != null;
             const pick = d.guess && (d.guessPick || d.guess.best);
-            const ini = { cw: d.cw, hp: d.hp, from: 'ini' };
+            // typed: a width entered over the skin's own, which then counts for every column
+            const ini = { cw: d.cw, hp: d.hp, from: 'ini', typed: d.iniCW != null && d.cw !== d.iniCW };
             const est = why => ({ cw: pick.cw, hp: pick.hp, M: pick.M, from: 'image', why });
             if (!pick) return hasIni ? ini : { ...FALLBACK, from: 'default' };
             if (!hasIni) return est('noIni');
@@ -860,7 +861,7 @@
                 const sides = sk.rec.cols.some(c => c.files.up.includes(loaded)) ? ['up', 'down'] : ['down', 'up'];
                 const files = sk.rec.cols.map(c =>
                     sides.map(side => c.files[side].find(e => e.tier === loaded.tier) || c.files[side][0]).find(Boolean) || loaded);
-                r.gameNow = files.map((e, k) => ({ img: e.canvas, cw: r.used.from === 'ini' ? sk.rec.widths[k] : r.cw, hUnits: e.H / (e.tier === '2x' ? M2X : M1X) }));
+                r.gameNow = files.map((e, k) => ({ img: e.canvas, cw: r.used.from === 'ini' && !r.used.typed ? sk.rec.widths[k] : r.cw, hUnits: e.H / (e.tier === '2x' ? M2X : M1X) }));
                 const made = new Map(files.map(e => [e, compute(skinJob(d, e, sk, r.used), 'convert').main]));
                 r.gameImgs = files.map(e => made.get(e));
             }
@@ -873,7 +874,7 @@
             return String(text)
                 .replace(/\.png$/i, '')
                 .replace(/@2x$/i, '')
-                .replace(/[<>:"/\|?*\x00-\x1f]/g, '_')
+                .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
                 .trim()
                 .replace(/[. ]+$/, '');
         }
@@ -1702,7 +1703,7 @@
 
         // A new image for a tool: what was chosen for the last one is reset
         function setImage(d, c, name) {
-            Object.assign(d, { src: c, name, ab: scanAlphaBounds(c), scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: null });
+            Object.assign(d, { src: c, name, ab: scanAlphaBounds(c), scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: null, iniCW: null });
         }
 
         // Restore's result, at the image's own resolution, becomes Make's image
@@ -2279,7 +2280,7 @@
             const d = S.data[mode];
             Object.assign(d, {
                 src: e.canvas, name: e.name, ab: e.ab, scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: e.rel,
-                cw: sk.rec.widths[sk.colOf.get(e)], hp: sk.rec.hp,
+                cw: sk.rec.widths[sk.colOf.get(e)], iniCW: sk.rec.widths[sk.colOf.get(e)], hp: sk.rec.hp,
                 setImgs: sk.list.filter(x => x !== e).map(x => ({ name: x.name, W: x.W, H: x.H, ab: x.ab }))
             });
             estimate(d);
@@ -2430,7 +2431,7 @@
         function skinJob(d, e, m, u) {
             return {
                 ...d, src: e.canvas, name: e.name, ab: e.ab, setImgs: [], guess: null, source: 'ini',
-                cw: u.from === 'ini' ? m.rec.widths[m.colOf.get(e)] : u.cw, hp: u.hp,
+                cw: u.from === 'ini' && !u.typed ? m.rec.widths[m.colOf.get(e)] : u.cw, hp: u.hp,
                 scale: e.tier, crop: 'strict', width: 'image', rotMode: 'one', oneDir: 'same', srcDir: 'up',
                 names: {}, pattern: '', preview: null, fromSkin: null
             };
@@ -2614,7 +2615,7 @@
             } else if (sk.pending === 'convert' && plan) {
                 const lines = plan.modes.map(m => !m.u ? `${m.keys}K: no receptor files found, skipped`
                     : !m.jobs.length ? `${m.keys}K: uses the same ${m.list.length} files as above`
-                    : `${m.keys}K: ${m.jobs.length} files from ${fmt(m.u.cw)} / ${fmt(m.u.hp)} (${m.u.from === 'ini' ? 'skin.ini' : 'estimate'})` +
+                    : `${m.keys}K: ${m.jobs.length} files from ${fmt(m.u.cw)} / ${fmt(m.u.hp)} (${m.u.typed ? 'entered' : m.u.from === 'ini' ? 'skin.ini' : 'estimate'})` +
                       (m.jobs.length < m.list.length ? `, ${m.list.length - m.jobs.length} more shared with a key mode above` : ''));
                 html += confirm(`Convert to ${fmt(d.ncw)} / ${fmt(d.nhp)}${d.offset ? `, offset ${d.offset > 0 ? '+' : ''}${fmt(d.offset)} px` : ''}?<br>` +
                     lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote + (ignored && `<br><b>${ignored}</b><br>`), 'convertSkin', 'Convert');

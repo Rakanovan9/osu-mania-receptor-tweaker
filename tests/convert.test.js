@@ -21,3 +21,17 @@ test('Convert rewrites a skin for the new values and backs up the originals', as
     assert.deepEqual(backup.map(k => k.split('/').pop()).sort(), ['k.png', 'kd.png', 'skin.ini']);
     assert.deepEqual(fs.store.get(backup.find(k => k.endsWith('/k.png'))), img);
 });
+
+test('A current ColumnWidth typed over the skin\'s own is used for every column', async () => {
+    const img = await fakeImage(112, 189, 2, 2, 110, 110); // really made for 70 / 432
+    const fs = fakeSkin({ 'skin.ini': '[Mania]\nKeys: 2\nColumnWidth: 60,60\nHitPosition: 432\nKeyImage0: a\nKeyImage1: b\n', 'a.png': img, 'b.png': img });
+    const run = loadPage();
+    run('setMode')('convert');
+    await openFakeSkin(run, fs, 2);
+    const widths = () => JSON.parse(run("JSON.stringify(S.skin.list.map(e => skinJob(S.data.convert, e, S.skin, usedValues(S.data.convert)).cw))"));
+    run("S.data.convert.source = 'ini'");
+    assert.deepEqual(widths(), [60, 60]);
+    run('S.data.convert.cw = 70');
+    assert.deepEqual(widths(), [70, 70]);
+    assert.deepEqual(JSON.parse(run('JSON.stringify(compute().gameNow.map(c => c.cw))')), [70, 70]);
+});
