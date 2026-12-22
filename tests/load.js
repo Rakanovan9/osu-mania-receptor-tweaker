@@ -40,13 +40,23 @@ function element(tag) {
     };
 }
 
+// The min / max and <option> values the page's HTML gives an element (the page validates against them)
+function limits(html, id) {
+    const tag = html.match(new RegExp(`<\\w+[^<>]*\\bid="${id}"[^<>]*>`))?.[0] || '';
+    const list = html.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`))?.[1] || '';
+    return {
+        ...Object.fromEntries([...tag.matchAll(/\b(min|max)="([^"]*)"/g)].map(m => [m[1], m[2]])),
+        options: [...list.matchAll(/value="([^"]*)"/g)].map(m => ({ value: m[1] }))
+    };
+}
+
 // Returns run(code): evaluates code inside the page's script scope, e.g. run('S') or run('setMode')('make').
 function loadPage(storage = {}) {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
     const els = {};
     const document = Object.assign(element('document'), {
-        getElementById: id => els[id] ||= element(id.startsWith('cv') ? 'canvas' : 'div'),
+        getElementById: id => els[id] ||= Object.assign(element(id.startsWith('cv') ? 'canvas' : 'div'), limits(html, id)),
         createElement: element, body: element('body'), activeElement: null
     });
     const ctx = vm.createContext({

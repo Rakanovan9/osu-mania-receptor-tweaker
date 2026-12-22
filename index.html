@@ -402,7 +402,8 @@
                     <thead><tr><th>Resolution</th><th>Size</th><th>File name</th><th></th></tr></thead>
                     <tbody id="outRows"></tbody>
                 </table>
-                <p><button class="btn" id="btnZip" onclick="saveAll()">Save all (ZIP)</button></p>
+                <p><button class="btn" id="btnZip" onclick="saveAll()">Save all (ZIP)</button>
+                    <button class="btn" id="btnToMake" onclick="useInMake()" title="Send the restored image to the Make tab, without saving it first">Use in Make</button></p>
             </fieldset>
         </section>
     </main>
@@ -1430,6 +1431,7 @@
         function padHint(hp, M) { return `${Math.round((480 - hp) * M)} px below`; }
 
         function update() {
+            saveSettings();
             const d = cur();
             // Until a new ColumnWidth is typed, Convert keeps the one the images were made for
             if (S.mode === 'convert' && !d.ncwTyped && d.src) {
@@ -1556,6 +1558,8 @@
                     </tr>`).join('')
                 : '<tr><td colspan="4" class="hint">Nothing to save yet.</td></tr>';
             $('btnZip').disabled = !r;
+            $('btnToMake').disabled = !r;
+            $('btnToMake').classList.toggle('hidden', S.mode !== 'restore');
 
             renderSkin(d, r);
             renderCover();
@@ -1662,7 +1666,7 @@
                 return;
             }
             const d = S.data[mode];
-            Object.assign(d, { src: c, name: file.name || 'pasted.png', ab: scanAlphaBounds(c), scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: null });
+            setImage(d, c, file.name || 'pasted.png');
             if (MODES[mode].skinInput) {
                 d.setImgs = [];
                 if (extra.length) await addSetFiles(d, extra);
@@ -1673,6 +1677,21 @@
                 syncInputs();
                 update();
             }
+        }
+
+        // A new image for a tool: what was chosen for the last one is reset
+        function setImage(d, c, name) {
+            Object.assign(d, { src: c, name, ab: scanAlphaBounds(c), scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: null });
+        }
+
+        // Restore's result, at the image's own resolution, becomes Make's image
+        function useInMake() {
+            const r = compute();
+            if (!r) return;
+            const o = r.preview.native ? r.preview : r.main;
+            setImage(S.data.make, renderOutput(o), o.name); // the name carries "@2x", which Make reads
+            S.data.make.srcDir = o.dir;
+            setMode('make');
         }
 
         async function addSetFiles(d, files) {
@@ -2582,6 +2601,48 @@
         }
 
         // =====================================================================
+        // Settings remembered between launches (not images, skin.ini values or crop)
+        // =====================================================================
+
+        const SETTINGS_KEY = 'settings';
+        const COVER_INPUTS = [['inCoverFrom', 'start'], ['inCoverTo', 'end'], ['inCoverFade', 'fade'], ['inCoverAlpha', 'alpha']];
+        const settingsJson = () => JSON.stringify({
+            mode: S.mode, resize: S.resize, sharpen: S.sharpen, aspect: S.aspect,
+            skinCenter: S.skinCenter, skinIni: S.skinIni, cover: S.cover
+        });
+        let savedSettings;
+
+        // Anything stored that is not a valid value keeps that setting's default
+        function loadSettings() {
+            let v = {};
+            try { v = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { /* broken, or storage unavailable */ }
+            const option = (id, x) => [...$(id).options].some(o => o.value === x);
+            const key = (obj, x) => typeof x === 'string' && Object.hasOwn(obj, x);
+            const cover = v.cover || {};
+            if (key(MODES, v.mode)) S.mode = v.mode;
+            if (option('selResize', v.resize)) S.resize = v.resize;
+            if (typeof v.sharpen === 'number' && option('selSharpen', String(v.sharpen))) S.sharpen = v.sharpen;
+            if (key(SCREEN_RATIOS, v.aspect)) S.aspect = v.aspect;
+            if (typeof v.skinCenter === 'boolean') S.skinCenter = v.skinCenter;
+            if (typeof v.skinIni === 'boolean') S.skinIni = v.skinIni;
+            if (typeof cover.on === 'boolean') S.cover.on = cover.on;
+            if (/^#[0-9a-f]{6}$/i.test(cover.color)) S.cover.color = cover.color;
+            for (const [id, k] of COVER_INPUTS) {
+                const n = cover[k];
+                if (typeof n === 'number' && n >= +$(id).min && n <= +$(id).max) S.cover[k] = n;
+            }
+            savedSettings = settingsJson();
+        }
+
+        // Called on every update(); writes only when a setting changed
+        function saveSettings() {
+            const json = settingsJson();
+            if (json === savedSettings) return;
+            savedSettings = json;
+            try { localStorage.setItem(SETTINGS_KEY, json); } catch { /* storage unavailable */ }
+        }
+
+        // =====================================================================
         // Wiring
         // =====================================================================
 
@@ -2716,9 +2777,13 @@
             try { localStorage.setItem('skinKeys', keys); } catch { /* storage unavailable */ }
             loadSkinKeys(keys);
         });
+        loadSettings();
+        $('selResize').value = S.resize;
+        $('selSharpen').value = String(S.sharpen);
         // Lane cover options (shared by Make and Convert)
+        $('chkCover').checked = S.cover.on;
         $('chkCover').addEventListener('change', e => { S.cover.on = e.target.checked; update(); });
-        [['inCoverFrom', 'start'], ['inCoverTo', 'end'], ['inCoverFade', 'fade'], ['inCoverAlpha', 'alpha']].forEach(([id, key]) => {
+        COVER_INPUTS.forEach(([id, key]) => {
             const el = $(id);
             el.value = S.cover[key];
             el.addEventListener('input', () => {
@@ -2749,7 +2814,7 @@
         ro.observe($('cvAfter').parentElement);
         ro.observe($('cvGame').parentElement);
 
-        setMode('restore');
+        setMode(S.mode);
 
         // Installable / offline when served over http(s); file:// keeps working without it
         if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
