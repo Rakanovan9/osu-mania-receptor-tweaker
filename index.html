@@ -812,7 +812,9 @@
                 } else {
                     // Skin PNG: graphic is ColumnWidth × M tall (the game only scales width), spacer below it
                     const boxT = Math.max(1, Math.round(outCW * MT));
-                    o.graphicH = mode === 'make' ? Math.max(1, Math.round(boxT * H / W)) : boxT;
+                    // Make keeps the image's proportions, so a quarter-turned non-square image is H×W, not W×H
+                    const sideways = mode === 'make' && o.turns % 2 === 1;
+                    o.graphicH = mode === 'make' ? Math.max(1, Math.round(boxT * (sideways ? W / H : H / W))) : boxT;
                     // Offset is in 1x pixels; @2x gets exactly double so both files match in-game
                     const offT = Math.round(d.offset * MT / M1X);
                     const rawPad = Math.round((480 - outHP) * MT) + offT;
@@ -822,7 +824,7 @@
                     const offTag = d.offset > 0 ? `_up${fmt(d.offset)}` : d.offset < 0 ? `_down${fmt(-d.offset)}` : '';
                     o.name = `${base}${col.tag}_CW${fmt(outCW)}_HP${fmt(outHP)}${offTag}${suffix}.png`;
                     o.region = mode === 'make'
-                        ? { sy: 0, sh: H, dh: o.graphicH, baseH }
+                        ? { sy: 0, sh: H, dh: o.graphicH, baseH, sideways }
                         : { sy: r.yStart, sh: r.cropH, dh: o.graphicH, baseH, shiftX: r.shiftX };
                     if (r.overflow) {
                         const k = o.graphicH / r.box.boxH;
@@ -1077,14 +1079,16 @@
         }
 
         // Turns a canvas clockwise by quarter turns. 90° steps on integer sizes map pixels 1:1 (lossless).
-        // For non-square art the turned image is centered in the original frame.
-        function rotateCanvas(c, turns) {
+        // For non-square art the turned image is centered in the original frame, unless swap gives it
+        // a frame turned with it.
+        function rotateCanvas(c, turns, swap = false) {
             const out = document.createElement('canvas');
-            out.width = c.width;
-            out.height = c.height;
+            const flip = swap && turns % 2 === 1;
+            out.width = flip ? c.height : c.width;
+            out.height = flip ? c.width : c.height;
             const ctx = out.getContext('2d');
             ctx.imageSmoothingEnabled = false;
-            ctx.translate(c.width / 2, c.height / 2);
+            ctx.translate(out.width / 2, out.height / 2);
             ctx.rotate(turns * Math.PI / 2);
             ctx.drawImage(c, -c.width / 2, -c.height / 2);
             return out;
@@ -1109,7 +1113,7 @@
                 base.height = Math.round(baseH * k);
                 // A fractional sideways start puts the arrow's center exactly in the middle before turning
                 resizeInto(base.getContext('2d'), o.src, sy, sh, base.width, base.height, -(o.region.shiftX || 0));
-                const turned = o.turns ? rotateCanvas(base, o.turns) : base;
+                const turned = o.turns ? rotateCanvas(base, o.turns, o.region.sideways) : base;
                 resizeInto(ctx, turned, 0, turned.height, o.w, dh);
             }
             if (S.sharpen > 0) {
@@ -1961,6 +1965,15 @@
                 }
                 return out;
             }
+            // Every value of each key, in file order (skins sometimes list a key twice)
+            allValues([a, b]) {
+                const out = {};
+                for (let i = a + 1; i < b; i++) {
+                    const [k, v] = SkinIni.kv(this.lines[i]);
+                    if (k) (out[k.toLowerCase()] ||= []).push(utf8Read(v));
+                }
+                return out;
+            }
             manias() {
                 return this.sections().filter(s => s[0].toLowerCase() === 'mania')
                     .map(([, a, b]) => ({ span: [a, b], keys: parseInt(this.values([a, b]).keys, 10) }));
@@ -1972,19 +1985,22 @@
             keyCounts() {
                 return [...new Set(this.manias().map(x => x.keys).filter(Number.isFinite))].sort((a, b) => a - b);
             }
-            // Replaces key's line in the section, or adds it at the section's end. Returns the section's new span.
+            // Replaces key's line in the section (every one, if the key is listed more than once, so no
+            // leftover line overrides it), or adds it at the section's end. Returns the section's new span.
             set(span, key, value) {
                 const [a, b] = span;
                 const eol = this.eol();
                 const v = utf8Bin(String(value));
+                let found = false;
                 for (let i = a + 1; i < b; i++) {
                     const [k] = SkinIni.kv(this.lines[i]);
                     if (k && k.toLowerCase() === key.toLowerCase()) {
                         const end = this.lines[i].endsWith('\r\n') ? '\r\n' : this.lines[i].endsWith('\n') ? '\n' : '';
                         this.lines[i] = `${key}: ${v}${end}`;
-                        return span;
+                        found = true;
                     }
                 }
+                if (found) return span;
                 let at = b;
                 while (at > a + 1 && !this.lines[at - 1].trim()) at--; // before trailing blank lines
                 if (!/\n$/.test(this.lines[at - 1])) this.lines[at - 1] += eol;
@@ -2031,18 +2047,21 @@
         function skinReceptors(ini, keys) {
             const span = ini.mania(keys);
             const v = span ? ini.values(span) : {};
+            const all = span ? ini.allValues(span) : {};
             const hp = parseFloat(v.hitposition);
             const defs = defaultKeyImages(keys);
+            // Every image skin.ini names for a key; up / down start on the last one (loadModeFiles then
+            // picks the last one whose file exists)
+            const names = (key, def) => (all[key] || []).map(imageBase).filter(Boolean).concat(all[key] ? [] : [imageBase(def)]);
             return {
                 hasSection: !!span,
                 widths: iniNumbers(v.columnwidth, keys, INI_DEFAULTS.ColumnWidth),
                 hp: Number.isFinite(hp) ? hp : INI_DEFAULTS.HitPosition,
-                cols: defs.map((def, c) => ({
-                    col: c,
-                    up: imageBase(v[`keyimage${c}`] || def),
-                    down: imageBase(v[`keyimage${c}d`] || def + 'D'),
-                    files: { up: [], down: [] }
-                }))
+                cols: defs.map((def, c) => {
+                    const upAll = names(`keyimage${c}`, def);
+                    const downAll = names(`keyimage${c}d`, def + 'D');
+                    return { col: c, up: upAll[upAll.length - 1], down: downAll[downAll.length - 1], upAll, downAll, files: { up: [], down: [] } };
+                })
             };
         }
 
@@ -2152,13 +2171,25 @@
             const rec = skinReceptors(sk.ini, keys);
             const list = [];
             const colOf = new Map();
+            const load = async rel => {
+                const key = rel.toLowerCase();
+                if (!sk.cache.has(key)) sk.cache.set(key, await loadSkinFile(sk.fs, rel));
+                return sk.cache.get(key);
+            };
             for (const c of rec.cols) {
                 for (const side of ['up', 'down']) {
+                    // A key listed more than once: use the last name whose file exists
+                    const cands = c[side + 'All'];
+                    if (cands.length > 1) {
+                        for (let i = cands.length - 1; i >= 0; i--) {
+                            if (await load(`${cands[i]}.png`) || await load(`${cands[i]}@2x.png`)) {
+                                c[side] = cands[i];
+                                break;
+                            }
+                        }
+                    }
                     for (const suffix of ['', '@2x']) {
-                        const rel = `${c[side]}${suffix}.png`;
-                        const key = rel.toLowerCase();
-                        if (!sk.cache.has(key)) sk.cache.set(key, await loadSkinFile(sk.fs, rel));
-                        const e = sk.cache.get(key);
+                        const e = await load(`${c[side]}${suffix}.png`);
                         if (!e) continue;
                         c.files[side].push(e);
                         if (!colOf.has(e)) {
@@ -2175,7 +2206,7 @@
         function modesUsing(e, except) {
             const ini = S.skin.ini;
             return ini.keyCounts().filter(k => !except.includes(k) &&
-                skinReceptors(ini, k).cols.some(c => c.up.toLowerCase() === e.base || c.down.toLowerCase() === e.base));
+                skinReceptors(ini, k).cols.some(c => [...c.upAll, ...c.downAll].some(n => n.toLowerCase() === e.base)));
         }
 
         // Reads every receptor file of a key mode (unpressed and pressed, 1x and @2x).
@@ -2481,10 +2512,12 @@
                 ? c.files[side].map(fileLink).join('<br>')
                 : `<span class="hint">${escapeHtml(c[side].split('/').pop())}.png missing</span>`;
             const shared = [...new Set(sk.list.flatMap(e => sk.otherOf.get(e)))].sort((a, b) => a - b);
+            const dupes = sk.rec.cols.some(c => c.upAll.length > 1 || c.downAll.length > 1);
             let html = `<p class="hint">${sk.rec.hasSection ? '' : `No [Mania] section for ${sk.keys}K, so osu!'s defaults are shown. `}` +
                 `skin.ini: ColumnWidth ${sk.rec.widths.map(w => fmt(w)).join(', ')} · HitPosition ${fmt(sk.rec.hp)}` +
                 (canLoad ? '. Click a file to work on it.' : '.') +
-                (shared.length ? ` * also used by ${shared.join('K, ')}K.` : '') + '</p>';
+                (shared.length ? ` * also used by ${shared.join('K, ')}K.` : '') +
+                (dupes ? ' skin.ini lists some keys more than once; the images that exist are shown, and saving updates every line.' : '') + '</p>';
             html += `<table class="data"><thead><tr><th>Key</th><th>Unpressed (KeyImage)</th><th>Pressed (KeyImageD)</th></tr></thead><tbody>` +
                 sk.rec.cols.map(c => `<tr><td>${c.col + 1}</td><td>${cell(c, 'up')}</td><td>${cell(c, 'down')}</td></tr>`).join('') +
                 '</tbody></table>';
