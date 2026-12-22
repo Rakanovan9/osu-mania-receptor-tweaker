@@ -317,7 +317,7 @@ async function etternaSkin(sk, keys, opts = {}) {
         const flipTail = !up || flags('t') === '0';
         const flipBody = !up || flags('l') !== '0';
         // The body starts at the head's center and is as long as the hold, so it stops half a head (not half a
-        // tail) before the release point. How far that is from the note's center, in Etterna units.
+        // tail) above the tail's bottom edge. How far that is from the note's center, in Etterna units.
         const middle = (tall(head) - noteH) / 4;
         const offset = units => Math.max(-480, Math.min(480, Math.round(units)));
 
