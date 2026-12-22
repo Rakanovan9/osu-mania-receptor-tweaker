@@ -9,7 +9,7 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 ![Windows](https://img.shields.io/badge/desktop-Windows%2010%20%2F%2011-0078d4)
 ![Offline](https://img.shields.io/badge/works-offline-2ea44f)
 
-<img src="screenshots/convert.png" alt="Tweak tab" width="720">
+<img src="screenshots/tweak.png" alt="Tweak tab" width="720">
 
 </div>
 
@@ -23,7 +23,7 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 - **Lane cover:** a `mania-stage-bottom` cover from the top or bottom, only as wide as the columns.
 - **Auto-detect:** finds the values a receptor was made for.
 - **1x and @2x:** both saved, with an in-game preview.
-- **Etterna:** save an open 4K or 7K skin as an Etterna noteskin.
+- **Etterna:** save an open 4K or 7K skin as an Etterna noteskin, long notes included (normal and percy).
 
 ## Screenshots
 
@@ -35,12 +35,22 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 
 <p align="center"><img src="screenshots/make.png" alt="Make tab" width="720"></p>
 
-### Skin folder
+### Etterna
 
-<p align="center"><img src="screenshots/skin-folder.png" alt="Skin folder" width="720"></p>
+<p align="center"><img src="screenshots/etterna.png" alt="Etterna tab" width="720"></p>
 
 > [!NOTE]
 > When saving into a skin, the old files are backed up to `_receptor backup` inside the skin folder.
+
+## Etterna noteskins
+
+Open a skin, go to **Etterna**, save the ZIP and extract it into Etterna's main folder.
+
+- **Normal LNs** end where osu!'s do: half a note before the release point.
+- **Percy LNs** (a very tall body image with clear rows on top) keep their gap and their drawn end, so they look as short as in osu!.
+- **Stretched LNs** (`NoteBodyStyle: 0`) stay stretched.
+
+With notes falling down, Etterna shows only the head of a hold that is shorter than its gap and end.
 
 ## Run
 
