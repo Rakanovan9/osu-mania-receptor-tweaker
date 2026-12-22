@@ -150,6 +150,7 @@
         .dropzone { border: 2px dashed #9a9a9a; background: #fff; padding: 14px 8px; text-align: center; cursor: pointer; }
         .dropzone:focus { outline: 1px dotted #000; }
         .dropzone.active { border-color: #3a6fb0; background: #e9f0f8; }
+        .dropzone:focus-visible, .tab:focus-visible, .btn:focus-visible, .link:focus-visible { outline: 2px solid #1a4f9c; outline-offset: 2px; }
 
         #toast {
             position: fixed; right: 12px; bottom: 12px;
@@ -167,10 +168,10 @@
         <div class="topbar-inner">
             <h1>osu!mania Receptor Fixer</h1>
             <div class="subtitle">Fix receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.</div>
-            <div class="tabs">
-                <button class="tab" id="tab-restore" onclick="setMode('restore')">Restore</button>
-                <button class="tab" id="tab-make" onclick="setMode('make')">Make</button>
-                <button class="tab" id="tab-convert" onclick="setMode('convert')">Convert</button>
+            <div class="tabs" id="tabs" role="tablist" aria-label="Tool">
+                <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')">Restore</button>
+                <button class="tab" role="tab" id="tab-make" onclick="setMode('make')">Make</button>
+                <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')">Convert</button>
             </div>
         </div>
     </div>
@@ -256,9 +257,9 @@
                 </div>
                 <label class="choice"><input type="radio" name="rotMode" value="one">
                     <span>One file, pointing
-                        <select id="selOneDir"><option value="same">as it is</option><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select></span></label>
+                        <select id="selOneDir" aria-label="Direction of the one file"><option value="same">as it is</option><option value="left">Left</option><option value="up">Up</option><option value="down">Down</option><option value="right">Right</option></select></span></label>
                 <label class="choice"><input type="radio" name="rotMode" value="set">
-                    <span>Set of <select id="selSetKeys" title="Number of keys"></select> keys, one file per key <span class="hint">(uses note-size width so all directions match)</span></span></label>
+                    <span>Set of <select id="selSetKeys" title="Number of keys" aria-label="Number of keys"></select> keys, one file per key <span class="hint">(uses note-size width so all directions match)</span></span></label>
                 <label class="choice" id="fitOutlineRow"><input type="checkbox" id="chkFit">
                     <span>Take proportions from the arrow's outline <span class="hint">(recommended: keeps pressed and unpressed sets identical even if the current ColumnWidth is a bit off)</span></span></label>
                 <div id="setDirsRow" class="btn-row" style="margin-left:22px">
@@ -340,23 +341,23 @@
         </section>
 
         <section class="col">
-            <div id="notice" class="msg info"></div>
+            <div id="notice" class="msg info" role="status" aria-live="polite"></div>
 
             <fieldset>
                 <legend>Preview</legend>
                 <div class="grid2">
                     <div>
                         <div class="panel-cap"><b>Before</b><span class="mono" id="capBefore"></span></div>
-                        <div class="viewport"><canvas id="cvBefore"></canvas></div>
+                        <div class="viewport"><canvas id="cvBefore" role="img" aria-label="Preview of the image before"></canvas></div>
                     </div>
                     <div>
                         <div class="panel-cap">
                             <span><b>After</b>
-                                <select id="selPreview" title="Which output file to show"></select>
+                                <select id="selPreview" title="Which output file to show" aria-label="Output file to show"></select>
                             </span>
                             <span class="mono" id="capAfter"></span>
                         </div>
-                        <div class="viewport"><canvas id="cvAfter"></canvas></div>
+                        <div class="viewport"><canvas id="cvAfter" role="img" aria-label="Preview of the result"></canvas></div>
                     </div>
                 </div>
                 <p class="hint" id="legend"></p>
@@ -364,7 +365,7 @@
 
             <fieldset id="gameBox">
                 <legend>In-game</legend>
-                <div class="viewport" style="height:160px"><canvas id="cvGame"></canvas></div>
+                <div class="viewport" style="height:160px"><canvas id="cvGame" role="img" aria-label="Preview of the receptor in game"></canvas></div>
                 <p class="hint">Drawn the way osu! shows a receptor: width stretched to ColumnWidth, height kept, bottom on the screen edge.
                     <span class="swatch" style="background:#fbbf24"></span>a note at HitPosition (the receptor should line up with it)
                     <span class="swatch" style="background:#38bdf8"></span>HitPosition line
@@ -410,7 +411,7 @@
 
     <footer>Images are processed in your browser and are never uploaded.</footer>
 
-    <div id="toast"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
 
     <script>
         const $ = id => document.getElementById(id);
@@ -1503,11 +1504,17 @@
 
             // Notice
             const notice = $('notice');
+            // #notice is a live region: rewriting the same text would have it read out again
+            const say = (prop, value) => {
+                if (notice.dataset.said === value) return;
+                notice[prop] = value;
+                notice.dataset.said = value;
+            };
             if (!r) {
                 notice.className = 'msg info';
-                notice.textContent = S.mode === 'make'
+                say('textContent', S.mode === 'make'
                     ? 'Load a square receptor image (for example 150×150 or 300×300 for @2x).'
-                    : 'Load a receptor PNG from a skin (for example mania-key1@2x.png). Its skin.ini values are estimated; enter the real ones if you know them.';
+                    : 'Load a receptor PNG from a skin (for example mania-key1@2x.png). Its skin.ini values are estimated; enter the real ones if you know them.');
             } else {
                 const res = `${r.is2x ? '@2x' : '1x'}${d.scale === 'auto' ? '' : ' (set manually)'}`;
                 let text = '';
@@ -1548,7 +1555,7 @@
                     if (chk.suggest) suggestBtn = `<br><button class="btn" onclick="setOption('crop', '${chk.suggest}')">Center the crop on the artwork</button>`;
                 }
                 notice.className = `msg ${level}`;
-                notice.innerHTML = escapeHtml(text) + suggestBtn;
+                say('innerHTML', escapeHtml(text) + suggestBtn);
             }
 
             // Captions and legend
@@ -1574,7 +1581,7 @@
                     <tr>
                         <td>${o.label}${o.native ? '' : ' <span class="hint">(resized)</span>'}</td>
                         <td class="mono">${o.w} × ${o.h}</td>
-                        <td><div class="fname-cell"><input type="text" class="fname" data-col="${o.col}" value="${escapeHtml(o.stem)}" spellcheck="false" title="Applies to both the 1x and @2x file of this key"><span class="ext mono">${o.tier === '2x' ? '@2x' : ''}.png</span></div></td>
+                        <td><div class="fname-cell"><input type="text" class="fname" data-col="${o.col}" value="${escapeHtml(o.stem)}" spellcheck="false" aria-label="File name, ${o.label}" title="Applies to both the 1x and @2x file of this key"><span class="ext mono">${o.tier === '2x' ? '@2x' : ''}.png</span></div></td>
                         <td class="r"><button class="btn" onclick="saveOne(${i})">Save</button></td>
                     </tr>`).join('')
                 : '<tr><td colspan="4" class="hint">Nothing to save yet.</td></tr>';
@@ -1609,7 +1616,7 @@
             document.querySelectorAll('input[name="rotMode"]').forEach(x => { x.checked = x.value === d.rotMode; });
             $('selSetKeys').value = d.setDirs.length;
             const dirOpts = dir => ['left', 'up', 'down', 'right'].map(v => `<option value="${v}"${v === dir ? ' selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('');
-            const dirsHtml = d.setDirs.map((dir, i) => `<select class="setDir" data-i="${i}" title="Key ${i + 1}">${dirOpts(dir)}</select>`).join(' ');
+            const dirsHtml = d.setDirs.map((dir, i) => `<select class="setDir" data-i="${i}" title="Key ${i + 1}" aria-label="Direction of key ${i + 1}">${dirOpts(dir)}</select>`).join(' ');
             if ($('setDirs').dataset.html !== dirsHtml) {
                 $('setDirs').innerHTML = dirsHtml;
                 $('setDirs').dataset.html = dirsHtml;
@@ -1622,7 +1629,12 @@
 
         function setMode(mode) {
             S.mode = mode;
-            Object.keys(MODES).forEach(m => $(`tab-${m}`).classList.toggle('active', m === mode));
+            Object.keys(MODES).forEach(m => {
+                const tab = $(`tab-${m}`);
+                tab.classList.toggle('active', m === mode);
+                tab.setAttribute('aria-selected', m === mode);
+                tab.tabIndex = m === mode ? 0 : -1;
+            });
             $('modeDesc').textContent = MODES[mode].desc;
             $('oldLabel').textContent = MODES[mode].oldLabel;
             $('multiHint').classList.toggle('hidden', !MODES[mode].skinInput);
@@ -1909,7 +1921,7 @@
         function coverSkin() {
             return writeSkin(async sk => {
                 const keys = [...sk.targets].sort((a, b) => a - b);
-                const { dir } = await backupFiles(sk.fs, [...coverRels(keys), 'skin.ini']);
+                const { dir } = await backupFiles(sk, [...coverRels(keys), 'skin.ini']);
                 const ini = new SkinIni(await sk.fs.read('skin.ini'));
                 for (const k of keys) for (const f of coverFor(ini, k)) await sk.fs.write(f.rel, await canvasBytes(f.canvas));
                 await sk.fs.write('skin.ini', ini.bytes());
@@ -1930,11 +1942,30 @@
             $('coverInfo').textContent = `Same scale as HitPosition (yours: ${fmt(hp)}). ${st.keys}K, ${fmt(st.total)} wide: ${px('1x')} px, @2x ${px('2x')} px.`;
             const sk = S.skin;
             const targets = sk ? [...sk.targets].sort((a, b) => a - b) : [];
-            $('coverSkin').innerHTML = sk && sk.rec && targets.length
+            setHtml($('coverSkin'), sk && sk.rec && targets.length
                 ? `<p class="hint">Also saved into the skin with Convert / Make, as <span class="mono">${coverStem(targets[0])}.png</span> (StageBottom in skin.ini).</p>` +
                   `<button class="btn"${sk.busy ? ' disabled' : ''} onclick="coverSkin()">Save cover into ${modeNames(targets)} only</button>` +
                   ` <span class="hint">(fits skin.ini's current widths)</span>`
-                : '';
+                : '');
+        }
+
+        // Replaces a box's HTML and keeps keyboard focus on the same control (told apart by its handler).
+        // While that control is disabled (saving), box.wantFocus remembers it for a later rebuild.
+        function setHtml(box, html) {
+            const idOf = x => x.dataset.focus || x.getAttribute('onclick') || x.getAttribute('onchange');
+            const controls = id => [...box.querySelectorAll('button, input, select, [data-focus]')].filter(x => idOf(x) === id);
+            const at = document.activeElement;
+            let want = box.wantFocus;
+            if (box.contains(at)) want = [idOf(at), controls(idOf(at)).indexOf(at)];
+            else if (at !== document.body) want = null; // the user moved elsewhere
+            box.innerHTML = html;
+            box.wantFocus = null;
+            if (!want) return;
+            // Gone (e.g. Convert turned into its confirmation): the confirmation's button, else the first one
+            const el = controls(want[0])[want[1]] || box.querySelector('.msg.warn .btn') || box.querySelector('.btn') ||
+                box.closest('fieldset').querySelector('button');
+            if (el && !el.disabled) el.focus({ preventScroll: true });
+            else box.wantFocus = want;
         }
 
         let toastTimer = null;
@@ -2388,21 +2419,30 @@
             return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}-${p(t.getMinutes())}-${p(t.getSeconds())}`;
         }
 
-        // Copies the files that exist to the backup folder. Returns the folder and how many were copied.
-        async function backupFiles(fs, rels) {
-            const dir = `${BACKUP_DIR}/${backupStamp()}`;
-            let n = 0;
+        // Copies the files that exist to a new backup folder and remembers them for Undo.
+        // Returns the folder and how many were copied.
+        async function backupFiles(sk, rels) {
+            const stamp = `${BACKUP_DIR}/${backupStamp()}`;
+            // Never reuse a folder: a second save in the same second would overwrite the first backup
+            const used = async dir => {
+                for (const rel of rels) if (await sk.fs.read(`${dir}/${rel}`)) return true;
+                return false;
+            };
+            let dir = stamp;
+            for (let i = 2; await used(dir); i++) dir = `${stamp} (${i})`;
+            const saved = [], added = [];
             for (const rel of rels) {
-                const bytes = await fs.read(rel);
-                if (!bytes) continue;
-                await fs.write(`${dir}/${rel}`, bytes);
-                n++;
+                const bytes = await sk.fs.read(rel);
+                if (!bytes) { added.push(rel); continue; }
+                await sk.fs.write(`${dir}/${rel}`, bytes);
+                saved.push(rel);
             }
-            return { dir, n };
+            sk.undo = { dir, saved, added };
+            return { dir, n: saved.length };
         }
 
         // Runs a write into the skin with a busy flag, then rereads the skin so the page shows the result.
-        async function writeSkin(job) {
+        async function writeSkin(job, done = 'Saved into the skin.') {
             const sk = S.skin;
             if (!sk || sk.busy) return;
             sk.busy = true;
@@ -2414,7 +2454,7 @@
                 sk.pending = null;
                 await loadSkinKeys(sk.keys);
                 sk.msg = { level: 'ok', text };
-                showToast('Saved into the skin.');
+                showToast(done);
             } catch (e) {
                 sk.msg = { level: 'err', text: `Could not write into the skin: ${e && e.message ? e.message : e}` };
             } finally {
@@ -2471,7 +2511,7 @@
                 if (!rendered.length) throw new Error('no receptor files found in the chosen key modes');
                 const keys = plan.modes.filter(m => m.u).map(m => m.keys);
                 const covers = S.cover.on ? coverRels(keys) : [];
-                const { dir } = await backupFiles(sk.fs, [...rendered.map(x => x.rel), ...covers, 'skin.ini']);
+                const { dir } = await backupFiles(sk, [...rendered.map(x => x.rel), ...covers, 'skin.ini']);
                 for (const x of rendered) await sk.fs.write(x.rel, await canvasBytes(x.canvas));
                 if (S.skinIni || S.skinCenter || S.cover.on) {
                     const ini = new SkinIni(await sk.fs.read('skin.ini'));
@@ -2512,7 +2552,7 @@
                     setModeIni(ini, m.keys, S.skinIni ? d.cw : null, S.skinIni ? d.hp : null, S.skinCenter);
                     if (S.cover.on) covers.push(...coverFor(ini, m.keys));
                 }
-                const { dir, n } = await backupFiles(sk.fs, [...files.keys(), ...covers.map(f => f.rel), 'skin.ini']);
+                const { dir, n } = await backupFiles(sk, [...files.keys(), ...covers.map(f => f.rel), 'skin.ini']);
                 for (const [rel, o] of files) await sk.fs.write(rel, await canvasBytes(renderOutput(o)));
                 for (const f of covers) await sk.fs.write(f.rel, await canvasBytes(f.canvas));
                 await sk.fs.write('skin.ini', ini.bytes());
@@ -2528,7 +2568,7 @@
         // Only centers the playfield of the chosen key modes (ColumnStart), with their current widths.
         function centerSkin() {
             return writeSkin(async sk => {
-                const { dir } = await backupFiles(sk.fs, ['skin.ini']);
+                const { dir } = await backupFiles(sk, ['skin.ini']);
                 const ini = new SkinIni(await sk.fs.read('skin.ini'));
                 const keys = [...sk.targets].sort((a, b) => a - b);
                 const starts = keys.map(k => `${k}K ${ini.values(setModeIni(ini, k, null, null, true)).columnstart}`);
@@ -2537,17 +2577,38 @@
             });
         }
 
+        // Puts back, byte for byte, the files the last save replaced. The current ones are backed up first.
+        function undoSave() {
+            return writeSkin(async sk => {
+                const last = sk.undo;
+                const old = [];
+                for (const rel of last.saved) {
+                    const bytes = await sk.fs.read(`${last.dir}/${rel}`);
+                    if (!bytes) throw new Error(`the backup of ${rel} is missing from "${winPath(last.dir)}", so nothing was changed`);
+                    old.push([rel, bytes]);
+                }
+                const left = []; // new in that save: the file API has no delete
+                for (const rel of last.added) if (await sk.fs.read(rel)) left.push(rel);
+                const { dir } = await backupFiles(sk, last.saved);
+                sk.undo = last; // if a write below fails, Undo can be tried again
+                for (const [rel, bytes] of old) await sk.fs.write(rel, bytes);
+                sk.undo = null;
+                return `Undid the last save: ${last.saved.length} ${last.saved.length > 1 ? 'files are' : 'file is'} back as before it. What was there until now is in "${winPath(dir)}".` +
+                    (left.length ? ` New in that save and left in place (delete by hand if the skin still shows them): ${left.join(', ')}.` : '');
+            }, 'Last save undone.');
+        }
+
         function renderSkin(d, r) {
             const sk = S.skin;
             const body = $('skinBody');
             $('skinName').textContent = sk ? sk.name : '';
             $('skinKeysWrap').classList.toggle('hidden', !sk);
             if (!sk) {
-                body.innerHTML = '<p class="hint">Works directly on an osu! skin: its receptors and skin.ini values are read for you, and results can be written back into it. Replaced files are kept in a backup folder.</p>';
+                setHtml(body, '<p class="hint">Works directly on an osu! skin: its receptors and skin.ini values are read for you, and results can be written back into it. Replaced files are kept in a backup folder.</p>');
                 return;
             }
             if (!sk.rec) {
-                body.innerHTML = '<p class="hint">Reading the skin…</p>';
+                setHtml(body, '<p class="hint">Reading the skin…</p>');
                 return;
             }
             const counts = sk.ini.keyCounts();
@@ -2565,7 +2626,7 @@
                 const label = escapeHtml(e.name) + (sk.otherOf.get(e).length ? '*' : '');
                 if (!canLoad) return `<span class="mono">${label}</span>`;
                 const i = sk.list.indexOf(e);
-                return d.fromSkin === e.rel ? `<b class="mono">${label}</b>` : `<button class="link mono" onclick="pickSkinFile(${i})">${label}</button>`;
+                return d.fromSkin === e.rel ? `<b class="mono" tabindex="-1" data-focus="pickSkinFile(${i})">${label}</b>` : `<button class="link mono" onclick="pickSkinFile(${i})">${label}</button>`;
             };
             const cell = (c, side) => c.files[side].length
                 ? c.files[side].map(fileLink).join('<br>')
@@ -2599,7 +2660,7 @@
             const previewV = newVals && S.skinIni ? { ...shownV, columnwidth: Array(sk.keys).fill(newVals[0]).join(',') } : shownV;
             const ratioOpts = Object.keys(SCREEN_RATIOS).map(k => `<option${k === S.aspect ? ' selected' : ''}>${k}</option>`).join('');
             html += `<label class="choice"><input type="checkbox" ${S.skinCenter ? 'checked' : ''} onchange="S.skinCenter = this.checked; update()">` +
-                ` <span>Center the playfield for a <select onchange="S.aspect = this.value; update()">${ratioOpts}</select> screen` +
+                ` <span>Center the playfield for a <select aria-label="Screen ratio" onchange="S.aspect = this.value; update()">${ratioOpts}</select> screen` +
                 ` <span class="hint">(ColumnStart ${fmt(centeredStart(previewV, sk.keys))} for ${sk.keys}K, now ${fmt(parseFloat(shownV.columnstart) || 136)})</span></span></label>`;
 
             const backupNote = `The old files and skin.ini are copied to <span class="mono">${BACKUP_DIR}\\&lt;date time&gt;</span> in the skin first.`;
@@ -2636,9 +2697,11 @@
             if (S.skinCenter && targets.length && !sk.pending) {
                 html += ` <button class="btn"${busy} onclick="centerSkin()" title="Writes only ColumnStart (skin.ini is backed up first)">Center ${modeNames(targets)} only</button>`;
             }
-            if (sk.msg) html += `<div class="msg ${sk.msg.level}" style="margin-top:6px">${escapeHtml(sk.msg.text)}</div>`;
+            const undo = sk.undo ? `<button class="btn"${busy} onclick="undoSave()">Undo last save</button>` : '';
+            if (sk.msg) html += `<div class="msg ${sk.msg.level}" style="margin-top:6px">${escapeHtml(sk.msg.text)}${undo && '<br>' + undo}</div>`;
+            else if (undo) html += `<p>${undo}</p>`;
             html += `<p><button class="link" onclick="closeSkin()">Close skin</button></p>`;
-            body.innerHTML = html;
+            setHtml(body, html);
         }
 
         // =====================================================================
@@ -2748,6 +2811,15 @@
         bindNumber('inOff', 'offset');
         ['scale', 'crop', 'width'].forEach(name => {
             document.querySelectorAll(`input[name="${name}"]`).forEach(el => el.addEventListener('change', () => setOption(name, el.value)));
+        });
+        $('tabs').addEventListener('keydown', e => {
+            const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+            if (!step || e.altKey || e.ctrlKey || e.metaKey) return; // Alt+Left stays "back"
+            e.preventDefault();
+            const modes = Object.keys(MODES);
+            const mode = modes[(modes.indexOf(S.mode) + step + modes.length) % modes.length];
+            setMode(mode);
+            $(`tab-${mode}`).focus();
         });
         $('selResize').addEventListener('change', e => { S.resize = e.target.value; update(); });
         $('selSharpen').addEventListener('change', e => { S.sharpen = parseFloat(e.target.value); update(); });
