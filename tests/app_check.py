@@ -321,7 +321,7 @@ with tempfile.TemporaryDirectory() as root:
         fails(lambda: api.etterna_install([{"path": path, "data_b64": b64("x")}], {}), "not a noteskin")
     fails(lambda: api.etterna_install([{"path": "NoteSkins/dance/default/x.png", "data_b64": b64("x")}], {}), "not made by")
     fails(lambda: api.etterna_install([{"path": "Assets/Judgments/default 1x6 (Doubleres).png", "data_b64": b64("x")}], {}),
-          "other content")
+          "not made by this app")
     for name, value in (("ReceptorSize", "109"), ("ReceptorSize", True), ("NoteFieldY", float("nan")), ("CMod", 9.5),
                         ("ComboLabel", 0), ("NoteSkin", "a, C9999"), ("NoteSkin", "gone"), ("Keys", ["z", "z", "c", "v"]),
                         ("Keys", ["z", "c", "v", "\n[x]"]), ("Judgment", 'Assets/Judgments/a".png'), ("UserName", "x"),
@@ -360,7 +360,7 @@ with tempfile.TemporaryDirectory() as root:
     assert api.etterna_install(newer, {}) is True and tree(game)["Assets/Judgments/osu 1x6.png"] == b"j2"
     assert Api().etterna_install([{**newer[0], "data_b64": b64("j3")}], {}) is True  # remembered between launches
     put_bytes(sheet, "edited by hand")
-    fails(lambda: api.etterna_install(newer, {}), "other content")
+    fails(lambda: api.etterna_install(newer, {}), "not made by this app")
     assert tree(game)["Assets/Judgments/osu 1x6.png"] == b"edited by hand"
     put_bytes(sheet, "j")
 

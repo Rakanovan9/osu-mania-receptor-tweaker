@@ -447,7 +447,7 @@ def _files(root, files, ours=()):
             if there == data:
                 continue
             if hashlib.sha256(there).hexdigest() not in ours:
-                raise ValueError(f"{rel} already exists with other content; it was not replaced")
+                raise ValueError(f"the judgement image \"{parts[-1]}\" was not made by this app; give yours another name")
         out[path] = data
     for folder, name in folders.items():
         if not os.path.isdir(folder) or not os.listdir(folder):
