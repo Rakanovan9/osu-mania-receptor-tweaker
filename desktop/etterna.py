@@ -2,6 +2,7 @@
 file's text: the same files hold the login."""
 
 import base64
+import hashlib
 import json
 import math
 import os
@@ -423,8 +424,8 @@ def _judgment_path(path):
             and path.lower().endswith(".png"))
 
 
-def _files(root, files):
-    """{path: bytes} to write, after every file was checked."""
+def _files(root, files, ours=()):
+    """{path: bytes} to write, after every file was checked. ours: hashes of the judgement images this app wrote."""
     out, folders, seen = {}, {}, set()
     for item in files:
         rel = str(item["path"])
@@ -441,9 +442,11 @@ def _files(root, files):
             folders[os.path.dirname(path)] = parts[2]
         elif os.path.exists(path):
             with open(path, "rb") as f:
-                if f.read() != data:
-                    raise ValueError(f"{rel} already exists with other content; it was not replaced")
-            continue
+                there = f.read()
+            if there == data:
+                continue
+            if hashlib.sha256(there).hexdigest() not in ours:
+                raise ValueError(f"{rel} already exists with other content; it was not replaced")
         out[path] = data
     for folder, name in folders.items():
         if not os.path.isdir(folder) or not os.listdir(folder):
@@ -597,10 +600,13 @@ def _closed(root):
         raise ValueError("close Etterna first: it writes its settings back when it closes")
 
 
-def install(root, files, settings):
-    """files: [{"path", "data_b64"}]. settings: see _check. Everything is checked before anything is written."""
+def install(root, files, settings, ours=()):
+    """files: [{"path", "data_b64"}]. settings: see _check. Everything is checked before anything is written.
+    ours: see _files. Returns the hashes of the judgement images written now."""
     _closed(root)
-    out = _files(root, files)
+    out = _files(root, files, ours)
+    top = os.path.normcase(os.path.realpath(os.path.join(root, JUDGMENTS))) + os.sep
+    written = [hashlib.sha256(data).hexdigest() for path, data in out.items() if os.path.normcase(path).startswith(top)]
     edit = _Settings(root)
     changes = _changes(root, edit, settings, out)
     if changes:
@@ -610,7 +616,7 @@ def install(root, files, settings):
         out[os.path.join(root, UNDO)] = json.dumps(record, indent=1).encode()
         out.update(edit.changed())
     _write_all(out)
-    return True
+    return written
 
 
 def _restorable(sid, value):

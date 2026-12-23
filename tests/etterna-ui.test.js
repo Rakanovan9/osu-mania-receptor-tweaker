@@ -1,0 +1,189 @@
+// The "osu! → Etterna" screen with a stubbed desktop app: what its switches send, and what its save bar says.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadPage, fakeImage, fakeSkin, openFakeSkin } = require('./load.js');
+
+const CFG = {
+    ManiaSpeed: '30', Width: '1600', Height: '900', WidthFullscreen: '640', HeightFullscreen: '480', Fullscreen: '0',
+    ManiaLayouts4K: 'Z C OemComma OemQuestion'
+};
+const NOW = {
+    keyCount: 4, DisplayWidth: 1024, DisplayHeight: 768, ReceptorSize: 120, ComboLabel: true, NoteFieldX: 0, NoteFieldY: 0,
+    JudgmentX: 0, JudgmentY: -40, ComboX: 30, ComboY: -12, ComboZoom: 0.6, Reverse: true, Keys: ['z', 'x', 'comma', 'period']
+};
+const INFO = { found: true, running: false, theme: true, can_undo: false, values: { 4: NOW } };
+const FILES = ['NoteSkin', 'ReceptorSize', 'ComboLabel', 'NoteFieldX', 'NoteFieldY', 'NoteFieldSpacing', 'JudgmentX', 'JudgmentY',
+    'ComboX', 'ComboY', 'CMod', 'Reverse', 'DisplayWidth', 'DisplayHeight', 'Judgment', 'keyCount'];
+
+const tick = () => new Promise(setImmediate);
+async function until(run, code) {
+    for (let i = 0; i < 200 && !run(code); i++) await tick();
+    assert.ok(run(code), code);
+}
+
+// A page on the Etterna tab with a 4K skin open. ini: more lines of [Mania]; images: more files of the skin
+async function open({ info = {}, cfg = {}, ini = '', images = {}, api = {} } = {}) {
+    const run = loadPage();
+    const img = await fakeImage(112, 112, 2, 2, 110, 110);
+    const skin = fakeSkin({
+        'skin.ini': '[Mania]\nKeys: 4\nColumnWidth: 70,70,70,70\nHitPosition: 432\n' + ini,
+        ...Object.fromEntries(['mania-note1', 'mania-note2', 'mania-hit300', 'mania-hit0'].map(n => [`${n}.png`, img])),
+        ...images
+    });
+    const sent = { install: [], undo: 0, zip: [] };
+    const state = { ...INFO, ...info };
+    run('(api) => { window.pywebview = { api }; }')({
+        etterna_info: async () => ({ ...state }),
+        osu_settings: async () => ({ ...CFG, ...cfg }),
+        etterna_install: async (files, settings) => { sent.install.push({ files, settings }); state.can_undo = true; return true; },
+        etterna_undo: async () => { sent.undo++; state.can_undo = false; return { restored: ['CMod', 'NoteFieldX', 'NoteFieldY'], left: ['ReceptorSize'] }; },
+        ...api
+    });
+    run('(zip) => { globalThis.etternaZip = zip; globalThis.downloadBlob = async () => true; }')(async r => { sent.zip.push(r.files.map(f => f.path)); return {}; });
+    await openFakeSkin(run, skin, 4);
+    run("setMode('etterna')");
+    await until(run, 'S.et.built && S.et.info');
+    const set = async code => { run(code); run('update()'); await until(run, 'S.et.built'); };
+    const bar = () => run("$('barText').innerHTML");
+    const buttons = () => run("$('barActions').innerHTML");
+    const install = async () => { await run('setUpEtterna()'); return sent.install.at(-1); };
+    return { run, sent, state, set, bar, buttons, install, hint: row => run(`$('hintEt-${row}').textContent`), disabled: row => run(`$('chkEt-${row}').disabled`) };
+}
+
+const paths = call => Array.from(call.files, f => f.path);
+
+test('every switch but Keys is on, and sends its own settings and files', async () => {
+    const page = await open();
+    assert.equal(page.hint('speed'), 'Speed 30 becomes C903, downscroll');
+    assert.equal(page.hint('screen'), '1024×768 becomes 1600×900');
+    assert.equal(page.hint('keys'), 'Z X , . becomes Z C , /');
+    assert.match(page.bar(), /Set up Etterna like “Test skin” for 4K<\/b><span>Close Etterna first/);
+    let call = await page.install();
+    assert.deepEqual(Object.keys(call.settings).sort(), [...FILES, 'ComboZoom'].filter(n => n !== 'ComboZoom').sort());
+    assert.equal(call.settings.CMod, 903);
+    assert.equal(call.settings.NoteSkin, 'Test_skin');
+    assert.equal(call.settings.Judgment, 'Assets/Judgments/Test_skin 1x6 (Doubleres).png');
+    assert.ok(paths(call).includes('NoteSkins/dance/Test_skin/NoteSkin.lua') && paths(call).includes(call.settings.Judgment));
+
+    await page.set('S.et.on.keys = true');
+    call = await page.install();
+    assert.deepEqual([...call.settings.Keys], ['z', 'c', 'comma', '/']);
+
+    await page.set("Object.assign(S.et.on, { notes: false, pos: false, speed: false, screen: false, keys: false }); S.skin.etName = 'mine'");
+    call = await page.install();
+    assert.deepEqual(Object.keys(call.settings).sort(), ['Judgment', 'keyCount']);
+    assert.deepEqual(paths(call), ['Assets/Judgments/mine 1x6 (Doubleres).png']);
+
+    await page.set('S.et.on.judge = false');
+    assert.equal(page.buttons().match(/ disabled/g).length, 2, 'nothing on: nothing to press');
+    await page.set('S.et.on.speed = true');
+    call = await page.install();
+    assert.deepEqual(Object.keys(call.settings).sort(), ['CMod', 'Reverse', 'keyCount']);
+    assert.equal(call.files.length, 0);
+});
+
+test('the speed and the lanes fit what Etterna keeps', async () => {
+    const page = await open();
+    await page.set('S.et.on.pos = false');
+    let call = await page.install();
+    assert.equal(call.settings.CMod, Math.round(35 * 30 * 60 / (64 * 1.2)), 'for its own receptor size');
+    assert.equal(call.settings.ReceptorSize, undefined);
+
+    await page.set('S.et.on.pos = true');
+    const wide = (await page.install()).settings.NoteFieldX;
+    await page.set('S.et.on.screen = false');
+    call = await page.install();
+    assert.equal(call.settings.DisplayWidth, undefined);
+    // 4:3 instead of 16:9: the centre is (854 - 640) / 2 units nearer
+    assert.ok(Math.abs(call.settings.NoteFieldX - wide - (240 * 16 / 9 - 320)) < 0.02);
+});
+
+test('a row that cannot work is off and says why', async () => {
+    const page = await open({ info: { theme: false }, cfg: { ManiaSpeed: '', Width: '', ManiaLayouts4K: 'Z C' } });
+    assert.deepEqual(['pos', 'speed', 'screen', 'keys'].map(page.disabled), [true, true, true, true]);
+    assert.equal(page.hint('pos'), 'Needs Etterna’s Rebirth theme, opened once');
+    assert.equal(page.hint('speed'), 'osu!’s scroll speed is not known');
+    assert.equal(page.hint('keys'), 'osu!’s 4K keys are not known');
+    const call = await page.install();
+    assert.deepEqual(Object.keys(call.settings).sort(), ['Judgment', 'NoteSkin', 'keyCount']);
+
+    const fullscreen = await open({ cfg: { Fullscreen: '1' } });
+    assert.equal(fullscreen.hint('screen'), '1024×768 becomes 640×480');
+});
+
+test('a blank judgement is taken as blank; a skin without any leaves Etterna\'s alone', async () => {
+    const blank = await fakeImage(8, 8, 0, 0, 0, 0);
+    const page = await open({ images: { 'mania-hit300.png': blank, 'mania-hit0.png': blank } });
+    assert.equal(page.disabled('judge'), false);
+    const run = loadPage();
+    const img = await fakeImage(112, 112, 2, 2, 110, 110);
+    await openFakeSkin(run, fakeSkin({ 'skin.ini': '[Mania]\nKeys: 4\n', 'mania-note1.png': img, 'mania-note2.png': img }), 4);
+    run("setMode('etterna')");
+    await until(run, 'S.et.built');
+    assert.equal(run("$('hintEt-judge').textContent"), 'No judgement images in this skin');
+});
+
+test('while Etterna is open, only the ZIP can be saved', async () => {
+    const page = await open({ info: { running: true } });
+    assert.match(page.bar(), /Etterna is open\. Close it first\./);
+    assert.match(page.buttons(), /<button class="btn" onclick="saveNoteskin\(\)">Save as ZIP/);
+    assert.match(page.buttons(), /class="btn primary" disabled onclick="setUpEtterna\(\)"/);
+});
+
+test('without Etterna the ZIP is the main button and holds the files of the rows that are on', async () => {
+    const page = await open({ info: { found: false, theme: false, values: {} } });
+    assert.match(page.bar(), /Extract the ZIP into Etterna’s main folder/);
+    assert.equal(page.buttons(), '<button class="btn primary" onclick="saveNoteskin()">Save as ZIP</button>');
+    assert.equal(page.disabled('speed'), true);
+    await page.run('saveNoteskin()');
+    assert.ok(page.sent.zip[0].length > 5);
+    await page.set('S.et.on.notes = false');
+    await page.run('saveNoteskin()');
+    assert.deepEqual([...page.sent.zip[1]], ['Assets/Judgments/Test_skin 1x6 (Doubleres).png']);
+});
+
+test('a setup locks the page, offers to undo, and the undo says what came back', async () => {
+    const page = await open();
+    const first = page.run('setUpEtterna()'), second = page.run('setUpEtterna()');
+    await Promise.all([first, second]);
+    assert.equal(page.sent.install.length, 1);
+    assert.equal(page.run('S.skin.busy'), false);
+    assert.equal(page.bar(), '<b>Etterna is set up like “Test skin”</b><span>Open Etterna and play a 4K song.</span>');
+    assert.match(page.buttons(), /onclick="undoEtterna\(\)">Put the old settings back/);
+
+    await page.run('undoEtterna()');
+    assert.equal(page.bar(), '<b>The old settings are back</b><span>Restored: scroll speed, lane position. Changed since, so left as they are: note size.</span>');
+    page.run('clearEtternaResult()');
+    assert.match(page.bar(), /Set up Etterna like/);
+});
+
+test('an undo from an earlier visit is offered in the panel', async () => {
+    const page = await open({ info: { can_undo: true } });
+    assert.equal(page.run("$('btnEtUndo').classList.contains('hidden')"), false);
+    await page.run('undoEtterna()');
+    assert.equal(page.sent.undo, 1);
+    assert.equal(page.run("$('btnEtUndo').classList.contains('hidden')"), true);
+});
+
+test('what Python refuses is shown in the bar', async () => {
+    const page = await open({ api: { etterna_install: async () => { throw new Error('there are several Etterna profiles'); } } });
+    await page.run('setUpEtterna()');
+    assert.equal(page.run("$('barNote').innerHTML"), 'Could not set up Etterna: there are several Etterna profiles');
+    assert.equal(page.run("$('barNote').className"), 'err');
+    assert.match(page.buttons(), /Set up Etterna</);
+});
+
+test('an UpsideDown skin sends upscroll; with that row off Etterna\'s own direction is built', async () => {
+    const page = await open({ ini: 'UpsideDown: 1\n' });
+    assert.match(page.hint('speed'), /, upscroll$/);
+    let call = await page.install();
+    assert.equal(call.settings.Reverse, false);
+    assert.equal(page.run('S.et.key'), '[4,true,false]');
+
+    await page.set('S.et.on.speed = false');
+    assert.equal(page.run('S.et.key'), '[4,false,false]');
+    call = await page.install();
+    assert.equal(call.settings.Reverse, undefined);
+    assert.equal(call.settings.NoteFieldY, page.run(
+        'toEtternaSettings({ ini: S.skin.ini.values(S.skin.ini.mania(4)), noteHeight: S.et.osu.lanes[0].noteH * 70 }, 4).values.NoteFieldY'));
+});

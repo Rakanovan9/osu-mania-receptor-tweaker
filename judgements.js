@@ -25,13 +25,36 @@ async function judgementImage(fs, name) {
     }
 }
 
-// sk: { fs, ini } of the open skin. opts: { name }.
+// Where the sheet of a skin of that name goes in Etterna's folder
+function judgementPath(name) {
+    const safe = etternaName(String(name || '').replace(/doubleres/gi, '')); // a hint Etterna reads in file names
+    return `Assets/Judgments/${safe} 1x6 (Doubleres).png`;
+}
+
+// The image without its clear margins, cut evenly so its centre stays: many are mostly margin, which would
+// shrink the preview's strip of six to nothing
+function judgementPreview(img) {
+    const { canvas, W, H, ab } = img;
+    const units = 1 / (img.tier === '2x' ? M2X : M1X);
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    if (ab) {
+        const left = Math.floor(Math.min(ab.left, W - ab.right)), top = Math.floor(Math.min(ab.top, H - ab.bottom));
+        c.width = W - 2 * left;
+        c.height = H - 2 * top;
+        c.getContext('2d').drawImage(canvas, -left, -top);
+    }
+    return { canvas: c, units };
+}
+
+// sk: { fs, ini } of the open skin. opts: { name }. preview: per judgement { canvas, units: osu! units per px },
+// null where the skin has no readable image.
 async function judgementsToEtterna({ fs, ini }, keys, { name } = {}) {
     const span = ini.mania(keys);
     const v = span ? ini.values(span) : {};
     const notes = [];
 
-    const images = [];
+    const images = [], preview = [];
     for (const j of JUDGEMENTS) {
         const def = `mania-hit${j}`;
         const img = await judgementImage(fs, v[`hit${j}`] || def);
@@ -40,6 +63,7 @@ async function judgementsToEtterna({ fs, ini }, keys, { name } = {}) {
         else if (!img.ab) notes.push(`${def}: blank in the skin (usually to hide it); kept blank.`);
         else if (img.animated) notes.push(`${def}: animated; one frame is used.`);
         images.push(img && !img.broken && img.ab ? img : null);
+        preview.push(img && !img.broken ? judgementPreview(img) : null);
     }
 
     // Sheet px per image px: 2 per osu! unit
@@ -73,8 +97,7 @@ async function judgementsToEtterna({ fs, ini }, keys, { name } = {}) {
         }
     });
 
-    const safe = etternaName(String(name || '').replace(/doubleres/gi, '')); // a hint Etterna reads in file names
-    return { path: `Assets/Judgments/${safe} 1x6 (Doubleres).png`, canvas: judgementCanvas(sheet), notes };
+    return { path: judgementPath(name), canvas: judgementCanvas(sheet), preview, notes };
 }
 
 // bytes and file name of an Etterna judgement sheet

@@ -134,6 +134,12 @@ async function etternaImage(fs, name, frames) {
     return broken;
 }
 
+// Reads the open skin; every file looked for is also watched for changes made outside the app
+function watchedFs(sk) {
+    const times = sk.times || new Map();
+    return { read: async rel => { await stampFiles(sk.fs, times, [rel]); return sk.fs.read(rel); } };
+}
+
 function etternaCanvas(height, data) {
     const c = document.createElement('canvas');
     c.width = ETTERNA_W;
@@ -298,9 +304,7 @@ async function etternaSkin(sk, keys, opts = {}) {
     const said = new Map(); // message → lanes it applies to
     const say = (lane, text) => said.set(text, [...(said.get(text) || []), lane]);
     const cache = new Map();
-    // Every file it looks for is also watched for changes made outside the app
-    const times = sk.times || new Map();
-    const fs = { read: async rel => { await stampFiles(sk.fs, times, [rel]); return sk.fs.read(rel); } };
+    const fs = watchedFs(sk);
     const image = async (name, frames = true) => {
         const key = `${frames} ${name.toLowerCase()}`;
         if (!cache.has(key)) cache.set(key, await etternaImage(fs, name, frames));
@@ -446,7 +450,7 @@ async function etternaSkin(sk, keys, opts = {}) {
     });
     if (swap) notes.push('Down shows osu!\'s lane 3 and Up shows lane 2.');
     if (up) notes.push('Hold bodies and tails are drawn for upscroll. Notes and receptors are not mirrored.');
-    notes.push('Hit lighting, stage images, judgments and sounds are not carried over. Mines use Etterna\'s own.');
+    notes.push('Mines use Etterna\'s own.');
 
     return { game: game.game, name, files, notes, lanes: out, over };
 }

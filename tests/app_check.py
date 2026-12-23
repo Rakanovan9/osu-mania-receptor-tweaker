@@ -355,6 +355,16 @@ with tempfile.TemporaryDirectory() as root:
         if name.endswith("old settings.json"):
             quiet(data.decode())
 
+    # a judgement image this app wrote, and nothing changed since, can be replaced; anything else is refused
+    sheet = os.path.join(game, "Assets", "Judgments", "osu 1x6.png")
+    newer = [{"path": "Assets/Judgments/osu 1x6.png", "data_b64": b64("j2")}]
+    assert api.etterna_install(newer, {}) is True and tree(game)["Assets/Judgments/osu 1x6.png"] == b"j2"
+    assert Api().etterna_install([{**newer[0], "data_b64": b64("j3")}], {}) is True  # remembered between launches
+    put_bytes(sheet, "edited by hand")
+    fails(lambda: api.etterna_install(newer, {}), "other content")
+    assert tree(game)["Assets/Judgments/osu 1x6.png"] == b"edited by hand"
+    put_bytes(sheet, "j")
+
     # a second install keeps the first old values; undo brings every settings file back byte for byte
     assert api.etterna_install(files, {**wanted, "ReceptorSize": 120, "CMod": 800}) is True
     result = quiet(api.etterna_undo())

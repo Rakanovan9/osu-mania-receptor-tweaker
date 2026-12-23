@@ -27,8 +27,9 @@ const roundTo = (v, decimals = 2) => Math.round(v * 10 ** decimals) / 10 ** deci
 
 // ini: a [Mania] section as SkinIni.values() gives it. noteHeight and comboInk (combo digit height, or null)
 // in skin.ini units. osu: { ManiaSpeed, Width, Height, keys: "Z C OemComma OemQuestion" }, strings or numbers.
+// receptorSize: the size Etterna will draw at, for the speed, if the returned ReceptorSize is not applied.
 // Returns { values: what etterna_install takes (without NoteSkin and Judgment), notes }.
-function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false, osu = {} }, keys) {
+function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false, osu = {}, receptorSize }, keys) {
     const notes = [];
     const num = (name, def) => {
         const n = parseFloat(ini[name.toLowerCase()]);
@@ -69,7 +70,7 @@ function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false,
     if (sized) Object.assign(values, { DisplayWidth: width, DisplayHeight: height });
 
     const speed = Number(osu.ManiaSpeed);
-    if (speed > 0) values.CMod = Math.round(35 * speed * 60 / (64 * z));
+    if (speed > 0) values.CMod = Math.round(35 * speed * 60 / (64 * (receptorSize ? receptorSize / 100 : z)));
     else notes.push('osu!\'s scroll speed is not known; Etterna\'s is left as it is.');
 
     const names = String(osu.keys || '').split(' ').filter(Boolean);

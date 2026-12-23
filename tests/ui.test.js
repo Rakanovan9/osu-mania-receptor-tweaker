@@ -74,9 +74,9 @@ test('a noteskin build that was overtaken is ignored', async () => {
     builds[0]();
     await new Promise(setImmediate);
     assert.equal(run('S.et.result.name'), 'newer');
-    assert.match(run("$('barText').innerHTML"), /Save “newer” as an Etterna noteskin for 4K/);
+    assert.match(run("$('barText').innerHTML"), /Set up Etterna like “newer” for 4K/);
     run("S.skin.etName = 'last one'; update()");
     assert.equal(builds.length, 2, 'a new name needs no new build');
     assert.equal(run('S.et.result.files[0].path'), 'NoteSkins/dance/last_one/metrics.ini');
-    assert.match(run("$('barText').innerHTML"), /Save “last_one”/);
+    assert.match(run("$('barText').innerHTML"), /Set up Etterna like “last one”/);
 });

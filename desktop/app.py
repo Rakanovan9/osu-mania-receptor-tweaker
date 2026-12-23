@@ -282,7 +282,12 @@ class Api:
 
     def etterna_install(self, files, settings):
         with self._lock:
-            return etterna.install(etterna.find(self._etterna), files, settings)
+            saved = _load_settings().get("judgement_hashes")
+            ours = saved if isinstance(saved, list) else []
+            new = etterna.install(etterna.find(self._etterna), files, settings, ours)
+            if new:
+                _save_setting("judgement_hashes", (ours + new)[-50:])
+        return True
 
     def etterna_undo(self):
         with self._lock:

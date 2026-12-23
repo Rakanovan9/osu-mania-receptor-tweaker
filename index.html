@@ -276,6 +276,7 @@
         #advancedBody .field select { grid-column: 2; }
 
         #etPanel, #etTo, #etFrom { gap: 16px; }
+        #etPanel .views button { padding-inline: 12px; white-space: nowrap; }
         #etPanel label[for="inEtName"] { display: block; margin-bottom: 4px; }
         #etPanel input[type="text"] { width: 100%; padding: 6px 12px; }
         #etPanel h2 { margin-top: 16px; }
@@ -743,21 +744,42 @@
                     <button class="btn" onclick="chooseEtterna()">Choose Etterna’s folder</button>
                 </div>
                 <div id="etTo">
-                    <h2>Etterna noteskin</h2>
+                    <h2>Take these to Etterna</h2>
                     <div>
                         <label for="inEtName">Name</label>
                         <input type="text" id="inEtName" spellcheck="false">
                     </div>
                     <div class="switch-row">
-                        <span><label for="chkEtDown">Notes fall down</label><span class="hint">Turn off for upscroll</span></span>
-                        <input type="checkbox" role="switch" id="chkEtDown">
+                        <span><label for="chkEt-notes">Notes and receptors</label><span class="hint" id="hintEt-notes"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-notes" aria-describedby="hintEt-notes">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEt-judge">Judgement images</label><span class="hint" id="hintEt-judge"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-judge" aria-describedby="hintEt-judge">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEt-pos">Position and size</label><span class="hint" id="hintEt-pos"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-pos" aria-describedby="hintEt-pos">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEt-speed">Speed and direction</label><span class="hint" id="hintEt-speed"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-speed" aria-describedby="hintEt-speed">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEt-screen">Screen size</label><span class="hint" id="hintEt-screen"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-screen" aria-describedby="hintEt-screen">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEt-keys">Keys</label><span class="hint" id="hintEt-keys"></span></span>
+                        <input type="checkbox" role="switch" id="chkEt-keys" aria-describedby="hintEt-keys">
                     </div>
                     <div class="switch-row" id="swapRow">
-                        <span><label for="chkEtSwap">Swap keys 2 and 3</label><span class="hint">Etterna uses left, down, up, right</span></span>
-                        <input type="checkbox" role="switch" id="chkEtSwap">
+                        <span><label for="chkEtSwap">Swap arrows 2 and 3</label><span class="hint" id="hintEtSwap">Etterna uses left, down, up, right</span></span>
+                        <input type="checkbox" role="switch" id="chkEtSwap" aria-describedby="hintEtSwap">
                     </div>
                     <h2>Good to know</h2>
                     <div id="etNotes"></div>
+                    <div><button class="link" id="btnEtUndo" onclick="undoEtterna()">Put the old settings back</button></div>
                 </div>
                 <div id="etFrom"></div>
             </div>
@@ -874,9 +896,12 @@
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
             // Etterna tab. way: 'to' (osu! → Etterna) or 'from' (Etterna → osu!, all of it in from-etterna-ui.js). The rest is
-            // for 'to': its settings, and the noteskin built from them (id: the latest build). info: etterna_info(), null until
-            // read; cfg: osu_settings()
-            et: { way: 'to', info: null, cfg: {}, down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
+            // for 'to': its switches, and what was built from the skin (id: the latest build; result: the noteskin, osu: the same
+            // for the osu! side of the preview). info: etterna_info(), null until read; cfg: osu_settings()
+            et: {
+                way: 'to', info: null, cfg: {}, on: { notes: true, judge: true, pos: true, speed: true, screen: true, keys: false }, swap: false,
+                id: 0, key: '', rec: null, built: false, result: null, osu: null, judge: null, combo: null, error: '', err: '', done: null
+            },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -3625,35 +3650,125 @@
         }
 
         // =====================================================================
-        // Etterna tab: the conversion itself is in etterna.js
+        // Etterna tab: the conversion itself is in etterna.js, judgements.js and game-settings.js
         // =====================================================================
 
         const etName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
+        const errorText = e => e && e.message ? e.message : String(e);
 
-        // Builds the noteskin when the skin, key mode or a setting changed (a new name only renames it). A slower, older build that
-        // finishes after a newer one is ignored.
+        // The settings each switch sends; "notes" and "judge" also send files
+        const ET_ROWS = {
+            pos: ['ReceptorSize', 'ComboLabel', 'NoteFieldX', 'NoteFieldY', 'NoteFieldSpacing', 'JudgmentX', 'JudgmentY', 'ComboX', 'ComboY', 'ComboZoom'],
+            speed: ['CMod', 'Reverse'], screen: ['DisplayWidth', 'DisplayHeight'], keys: ['Keys']
+        };
+        // What an undo names, in plain words
+        const ET_WORDS = {
+            DisplayWidth: 'screen size', DisplayHeight: 'screen size', DisplayAspectRatio: 'screen size', CurrentWidth: 'screen size',
+            ReceptorSize: 'note size', ComboLabel: 'combo label', NoteFieldX: 'lane position', NoteFieldY: 'lane position',
+            NoteFieldSpacing: 'lane spacing', JudgmentX: 'judgement position', JudgmentY: 'judgement position', ComboX: 'combo',
+            ComboY: 'combo', ComboZoom: 'combo', CMod: 'scroll speed', Reverse: 'scroll direction', Keys: 'keys',
+            NoteSkin: 'noteskin', Judgment: 'judgement images'
+        };
+        const ET_KEY_LABELS = { comma: ',', period: '.', backslash: '\\' };
+        const etKeyLabel = k => ET_KEY_LABELS[k] || k.replace(/^./, c => c.toUpperCase());
+
+        // osu!'s settings with an Etterna counterpart
+        function etOsu(keys) {
+            const cfg = S.et.cfg, full = cfg.Fullscreen === '0' ? '' : 'Fullscreen';
+            return { ManiaSpeed: cfg.ManiaSpeed, Width: +cfg[`Width${full}`], Height: +cfg[`Height${full}`], keys: cfg[`ManiaLayouts${keys}K`] };
+        }
+
+        const etIni = () => { const span = S.skin.ini.mania(S.skin.keys); return span ? S.skin.ini.values(span) : {}; };
+        const etNow = () => S.et.info?.values?.[S.skin.keys] || {};
+
+        // The rows that can't work: why
+        function etBlocked() {
+            const sk = S.skin, osu = etOsu(sk.keys), info = S.et.info, { judge } = S.et;
+            const why = {};
+            if (S.et.error) why.notes = S.et.error;
+            if (judge && !judge.preview.some(Boolean)) why.judge = judge.error || 'No judgement images in this skin';
+            if (!(parseFloat(osu.ManiaSpeed) > 0)) why.speed = 'osu!’s scroll speed is not known';
+            if (!(osu.Width > 0 && osu.Height > 0)) why.screen = 'osu!’s screen size is not known';
+            if (String(osu.keys || '').split(' ').filter(Boolean).length !== sk.keys) why.keys = `osu!’s ${sk.keys}K keys are not known`;
+            if (!sk.ini.mania(sk.keys)) why.pos = `skin.ini has no [Mania] section for ${sk.keys}K`;
+            else if (info?.found && !info.theme) why.pos = 'Needs Etterna’s Rebirth theme, opened once';
+            // Nothing but files can be taken into an Etterna that is not there
+            if (info?.found === false) ['pos', 'speed', 'screen', 'keys'].forEach(row => { why[row] = 'Needs Etterna’s folder'; });
+            return why;
+        }
+
+        const etOn = why => Object.fromEntries(Object.entries(S.et.on).map(([row, on]) => [row, on && !why[row]]));
+
+        // Which way Etterna will scroll: the skin's with "Speed and direction" on, else what it does now
+        function etUpscroll(on) {
+            const reverse = etNow().Reverse;
+            return on.speed || reverse === undefined ? etIni().upsidedown === '1' : !reverse;
+        }
+
+        // What the switches send for the built skin, and what Etterna will look like with it
+        function etPlan() {
+            const sk = S.skin, keys = sk.keys, now = etNow(), why = etBlocked(), on = etOn(why), osu = etOsu(keys);
+            const { result, judge, combo } = S.et;
+            const widths = sk.rec.widths;
+            const { values, notes } = toEtternaSettings({
+                ini: etIni(), upscroll: etUpscroll(on), comboInk: combo,
+                noteHeight: S.et.osu ? S.et.osu.lanes[0].noteH * widths[0] : widths[0],
+                // Positions fit the screen and note size Etterna will have
+                osu: on.screen ? osu : { ...osu, Width: now.DisplayWidth, Height: now.DisplayHeight },
+                receptorSize: on.pos ? undefined : now.ReceptorSize || 100
+            }, keys);
+
+            const settings = { keyCount: keys };
+            for (const [row, names] of Object.entries(ET_ROWS)) {
+                if (on[row]) names.filter(n => values[n] !== undefined).forEach(n => { settings[n] = values[n]; });
+            }
+            const files = [];
+            if (on.notes && result) {
+                settings.NoteSkin = result.name;
+                files.push(...result.files);
+            }
+            if (on.judge && judge) {
+                settings.Judgment = judge.path;
+                files.push({ path: judge.path, canvas: judge.canvas });
+            }
+            return { why, on, osu, values, notes, settings, files, eff: { ...values, ...now, ...settings } };
+        }
+
+        // Builds what the skin gives Etterna when the skin, key mode or direction changed (a new name only renames it). A slower,
+        // older build that finishes after a newer one is ignored.
         async function buildEtterna() {
-            const sk = S.skin;
-            const opts = { name: etName(), upscroll: !S.et.down, swap23: sk.keys === 4 && S.et.swap };
-            const key = JSON.stringify([sk.keys, opts.upscroll, opts.swap23]);
+            const sk = S.skin, name = etName();
+            const upscroll = etUpscroll(etOn(etBlocked())), swap23 = sk.keys === 4 && S.et.swap;
+            const key = JSON.stringify([sk.keys, upscroll, swap23]);
             // sk.rec is replaced once a key mode's files are read, also after every save into the skin
             if (S.et.key === key && S.et.rec === sk.rec) {
-                if (S.et.result) etternaRename(S.et.result, opts.name);
+                if (S.et.result) etternaRename(S.et.result, name);
+                if (S.et.judge?.path) S.et.judge.path = judgementPath(name);
                 return;
             }
             const id = S.et.id + 1;
-            Object.assign(S.et, { id, key, rec: sk.rec, result: null, osu: null, error: '' });
-            let result = null, osu = null, error = '';
-            try {
-                result = await etternaSkin(sk, sk.keys, opts);
-                // The osu! side of the preview: always downscroll, with the skin's own key order
-                osu = opts.upscroll || opts.swap23 ? await etternaSkin(sk, sk.keys, { name: opts.name }) : result;
-            } catch (e) {
-                error = e && e.message ? e.message : String(e);
-            }
+            Object.assign(S.et, { id, key, rec: sk.rec, built: false, result: null, osu: null, judge: null, combo: null, error: '' });
+            const fs = watchedFs(sk);
+            const [skin, judge, combo] = await Promise.all([
+                (async () => {
+                    const result = await etternaSkin(sk, sk.keys, { name, upscroll, swap23 });
+                    // The osu! side of the preview: drawn downscroll, with the skin's own key order
+                    return { result, osu: upscroll || swap23 ? await etternaSkin(sk, sk.keys, { name }) : result };
+                })().catch(e => ({ error: errorText(e) })),
+                judgementsToEtterna({ fs, ini: sk.ini }, sk.keys, { name }).catch(e => ({ preview: [], error: errorText(e) })),
+                comboInk(fs, sk.ini).catch(() => null)
+            ]);
             if (id !== S.et.id) return;
-            Object.assign(S.et, { result, osu, error });
+            Object.assign(S.et, { ...skin, judge, combo, built: true });
             update();
+        }
+
+        // Height of the combo digits' visible art in skin.ini units, or null
+        async function comboInk(fs, ini) {
+            const fonts = ini.sections().find(s => s[0].toLowerCase() === 'fonts');
+            const prefix = (fonts && ini.values(fonts.slice(1)).comboprefix) || 'score';
+            const img = await etternaImage(fs, `${prefix}-0`, false);
+            return img?.ab ? (img.ab.bottom - img.ab.top) / (img.tier === '2x' ? M2X : M1X) : null;
         }
 
         // What Etterna and osu! are set to now. Read again on every visit: both games can change it, or start and close.
@@ -3662,8 +3777,9 @@
             if (S.mode !== 'etterna' || !api?.etterna_info) return;
             try {
                 [S.et.info, S.et.cfg] = await Promise.all([api.etterna_info(), api.osu_settings()]);
+                S.et.err = ''; // e.g. "close Etterna first", after it was closed
             } catch (e) {
-                showToast(`Could not read Etterna's settings: ${e && e.message ? e.message : e}`);
+                showToast(`Could not read Etterna's settings: ${errorText(e)}`);
             }
             if (S.mode === 'etterna') update();
         }
@@ -3678,6 +3794,14 @@
 
         function setWay(way) {
             S.et.way = way;
+            update();
+        }
+
+        // A setup's or undo's result stays up until something about the next setup changes
+        const etAt = () => JSON.stringify([S.skin?.name, S.skin?.keys, S.skin?.etName, S.et.on, S.et.swap]);
+
+        function clearEtternaResult() {
+            S.et.done = null;
             update();
         }
 
@@ -3697,7 +3821,7 @@
             show('etTo', ready);
             show('etBox', ready);
             // A restore's result, or a change on disk, shows in the bar here too (in any key mode)
-            const made = JSON.stringify(['etterna', sk?.etName, S.et.down, S.et.swap]);
+            const made = JSON.stringify(['etterna', sk?.etName, S.et.on, S.et.swap]);
             if (sk?.msg) sk.msg.at ??= made;
             const msg = sk?.msg?.at === made ? sk.msg : null;
             const inBar = !!(sk?.stale || msg);
@@ -3715,53 +3839,166 @@
             setHtml($('etMsg'), message);
             if (ready) {
                 if (document.activeElement !== $('inEtName')) $('inEtName').value = sk.etName ?? sk.name;
-                $('chkEtDown').checked = S.et.down;
                 $('chkEtSwap').checked = S.et.swap;
                 show('swapRow', sk.keys === 4);
                 buildEtterna();
-                setHtml($('etNotes'), (S.et.result?.notes || []).map(n => `<p>${escapeHtml(n)}</p>`).join(''));
             } else if (!inBar) return;
-            const { result, error } = S.et;
+            if (S.et.done && S.et.done.at !== etAt()) S.et.done = null;
+            const plan = ready ? etPlan() : null;
+            if (plan) renderEtternaPanel(plan);
 
             show('apply', false);
             setHtml($('confirm'), '');
             $('barNote').className = 'err';
-            setHtml($('barNote'), escapeHtml(msg?.level === 'err' ? msg.text : ready ? error : ''));
+            setHtml($('barNote'), escapeHtml(msg?.level === 'err' ? msg.text : ready ? S.et.err : ''));
             if (sk.stale) barReload(sk);
             else if (msg?.level === 'ok') barDone(sk);
-            else {
-                barSay(ready ? `Save “${result ? result.name : etName()}” as an Etterna noteskin for ${sk.keys}K` : `No Etterna noteskin for ${sk.keys}K`,
-                    ready ? 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.' : '');
-                setHtml($('barActions'), ready ? `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveNoteskin()">Save noteskin</button>` : '');
-            }
+            else renderEtternaBar(sk, plan);
             if (ready) drawEtterna();
         }
 
+        function renderEtternaPanel({ why, on, osu, values, notes }) {
+            const sk = S.skin, now = etNow(), size = `${osu.Width}×${osu.Height}`;
+            const current = (now.Keys || []).some(Boolean) ? now.Keys.map(k => k ? etKeyLabel(k) : '–').join(' ') : '';
+            const names = String(osu.keys || '').split(' ').filter(Boolean);
+            const keys = (values.Keys || []).map((k, i) => k ? etKeyLabel(k) : names[i]).join(' ');
+            const hints = {
+                notes: 'Added as a noteskin',
+                judge: '300g to miss, all six',
+                pos: 'Lanes, receptors, combo',
+                speed: `Speed ${osu.ManiaSpeed} becomes C${values.CMod}, ${etIni().upsidedown === '1' ? 'upscroll' : 'downscroll'}`,
+                screen: now.DisplayWidth === osu.Width && now.DisplayHeight === osu.Height ? `Already ${size}`
+                    : now.DisplayWidth ? `${now.DisplayWidth}×${now.DisplayHeight} becomes ${size}` : `Becomes ${size}`,
+                keys: current ? `${current} becomes ${keys}` : `Becomes ${keys}`
+            };
+            for (const [row, hint] of Object.entries(hints)) {
+                const box = $(`chkEt-${row}`);
+                box.checked = on[row];
+                box.disabled = !!why[row];
+                $(`hintEt-${row}`).textContent = why[row] || hint;
+            }
+            // The converters' notes that matter for the switches that are on
+            const good = ['Hit lighting, stage images and sounds are not carried over.',
+                ...(on.notes && S.et.result?.notes || []),
+                ...(on.judge && S.et.judge?.notes || []),
+                ...notes.filter(n => n.startsWith('Set these keys') ? on.keys
+                    : n.startsWith('Etterna has one lane') ? on.pos
+                    : n.startsWith('osu!\'s resolution') && on.pos && !(osu.Width > 0 && osu.Height > 0))];
+            setHtml($('etNotes'), good.map(n => `<p>${escapeHtml(n)}</p>`).join(''));
+            show('btnEtUndo', !!S.et.info?.can_undo && !S.et.done?.undo);
+        }
+
+        function renderEtternaBar(sk, plan) {
+            const off = can => can ? '' : ' disabled';
+            const { done, info } = S.et;
+            if (!plan) {
+                barSay(`No Etterna noteskin for ${sk.keys}K`);
+                setHtml($('barActions'), '');
+                return;
+            }
+            if (done) {
+                barSay(done.title, done.sub);
+                setHtml($('barActions'), done.undo ? `<button class="btn"${off(!sk.busy)} onclick="undoEtterna()">Put the old settings back</button>`
+                    : '<button class="link" onclick="clearEtternaResult()">Done</button>');
+                return;
+            }
+            const idle = S.et.built && !sk.busy;
+            const zip = idle && plan.files.length;
+            const zipButton = primary => `<button class="btn${primary}"${off(zip)} onclick="saveNoteskin()">Save as ZIP</button>`;
+            if (info?.found === false) {
+                barSay(`Save “${etName()}” as an Etterna noteskin for ${sk.keys}K`, 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.');
+                setHtml($('barActions'), zipButton(' primary'));
+                return;
+            }
+            barSay(`Set up Etterna like “${etName()}” for ${sk.keys}K`,
+                info?.running ? 'Etterna is open. Close it first.' : 'Close Etterna first. Its old settings are kept, so you can undo this.');
+            const some = plan.files.length || Object.keys(plan.settings).length > 1;
+            setHtml($('barActions'), zipButton('') +
+                `<button class="btn primary"${off(idle && some && info?.found && !info.running)} onclick="setUpEtterna()">Set up Etterna</button>`);
+        }
+
         async function saveNoteskin() {
-            const result = S.et.result;
-            if (!result) return;
-            const name = `${cleanStem(result.name) || 'noteskin'}.zip`;
+            const sk = S.skin;
+            if (!sk || !await onNewestFiles(sk) || sk.busy || !S.et.built) return;
+            const { files } = etPlan();
+            const name = `${cleanStem(etternaName(etName())) || 'noteskin'}.zip`;
+            sk.busy = true; // no second Save dialog
+            update();
             try {
-                if (await downloadBlob(await etternaZip(result), name)) showToast(`Saved ${name}`);
+                if (await downloadBlob(await etternaZip({ files }), name)) showToast(`Saved ${name}`);
             } catch (e) {
-                showToast(`Could not save the noteskin: ${e && e.message ? e.message : e}`);
+                showToast(`Could not save the noteskin: ${errorText(e)}`);
+            } finally {
+                sk.busy = false;
+                update();
             }
         }
 
-        // The open skin in osu!mania (left) next to the noteskin in Etterna (right)
+        // Runs a setup or an undo with the page locked; job returns what to say
+        async function etRun(sk, failed, job) {
+            sk.busy = true;
+            Object.assign(S.et, { done: null, err: '' });
+            update();
+            try {
+                const done = await job();
+                await readEtterna();
+                S.et.done = { ...done, at: etAt() };
+            } catch (e) {
+                await readEtterna(); // it may have been refused because Etterna started
+                S.et.err = `${failed}: ${errorText(e)}`;
+            } finally {
+                sk.busy = false;
+                update();
+            }
+        }
+
+        async function setUpEtterna() {
+            const sk = S.skin;
+            if (!sk || !await onNewestFiles(sk) || sk.busy || !S.et.built) return;
+            const { files, settings } = etPlan(), name = etName();
+            await etRun(sk, 'Could not set up Etterna', async () => {
+                const sent = await Promise.all(files.map(async f => ({
+                    path: f.path, data_b64: bytesToB64(f.canvas ? await canvasBytes(f.canvas) : new TextEncoder().encode(f.text))
+                })));
+                await window.pywebview.api.etterna_install(sent, settings);
+                return { title: `Etterna is set up like “${name}”`, sub: `Open Etterna and play a ${sk.keys}K song.`, undo: true };
+            });
+        }
+
+        async function undoEtterna() {
+            const sk = S.skin;
+            if (!sk || sk.busy) return;
+            await etRun(sk, 'Could not put the old settings back', async () => {
+                const { restored, left } = await window.pywebview.api.etterna_undo();
+                const words = list => [...new Set(list.map(n => ET_WORDS[n] || n))].join(', ');
+                const said = [restored.length && `Restored: ${words(restored)}.`,
+                    left.length && `Changed since, so left as they are: ${words(left)}.`].filter(Boolean);
+                return { title: restored.length ? 'The old settings are back' : 'Nothing was put back', sub: said.join(' ') || 'Nothing had to be changed.' };
+            });
+        }
+
+        // Where the judgement and the combo are centred and how tall a combo digit is, in osu! units
+        function etSpots(v) {
+            const half = v.ComboZoom === undefined ? 7 : Math.max(0, v.ComboZoom * 1.25 - 0.1) * 14.77 / 2;
+            return { judge: v.JudgmentY + 240, combo: v.ComboY + 240 - half + 0.5, ink: half * 2 };
+        }
+
+        // The open skin in osu!mania (left) next to what Etterna will show (right)
         function drawEtterna() {
             if (S.et.way === 'from') return drawFromEtterna();
             const sk = S.skin;
             if (!sk || !sk.rec || !ETTERNA_GAMES[sk.keys]) return;
-            const res = S.et.result;
-            if (!res) {
+            if (!S.et.built) {
                 const g = prepCanvas($('cvEtterna'));
-                emptyText(g.ctx, g.W, g.H, S.et.error ? 'No preview' : 'Building the noteskin…');
+                emptyText(g.ctx, g.W, g.H, 'Building the noteskin…');
                 return;
             }
+            const { values, eff, on } = etPlan();
+            const res = S.et.result, art = S.et.osu;
             const widths = sk.rec.widths, hp = sk.rec.hp, n = sk.keys;
-            const lane = widths.reduce((a, b) => a + b, 0) / n; // Etterna's lanes are all alike
-            const f = fieldLayout($('cvEtterna'), [lane * n, lane * n]);
+            const total = widths.reduce((a, b) => a + b, 0);
+            const lane = eff.ReceptorSize * 0.64; // Etterna's lanes are all alike
+            const f = fieldLayout($('cvEtterna'), [total, lane * n], 480, JUDGE_STRIP);
             const { ctx, unit, Y } = f;
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
@@ -3800,37 +4037,55 @@
                 stamp(last.head, x, head, w);
             };
             const lefts = (x, px) => px.map((_, i) => x + px.slice(0, i).reduce((a, b) => a + b, 0));
+            const clipField = (x, w) => { // tall receptor images (covers) stay inside the field
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, Y(f.top), w, Y(480) - Y(f.top));
+                ctx.clip();
+            };
 
-            // osu!mania: the skin's own receptors, at its HitPosition
+            // osu!mania: the skin's own receptors, at its HitPosition. Upscroll mirrors the whole field.
             const colsPx = widths.map(w => w * unit);
             const xs = lefts(f.lefts[0], colsPx);
             drawField(f, f.lefts[0], colsPx, 'osu!mania', '#a4a4b0');
-            const layers = [ // receptors go over the notes, unless the skin sets KeysUnderNotes
-                () => notes(xs, colsPx, colsPx.map((w, i) => Y(hp) - S.et.osu.lanes[i].noteH * w / 2), -1, i => S.et.osu.lanes[i]),
-                () => sk.rec.cols.forEach((c, i) => {
-                    const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
-                    if (!e) return;
-                    const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
-                    ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
-                })
-            ];
-            for (const draw of res.over ? layers : layers.reverse()) draw();
-            drawHitLine(f, f.lefts[0], lane * n * unit, hp);
+            clipField(f.lefts[0], total * unit);
+            if (etIni().upsidedown === '1') {
+                ctx.translate(0, Math.round(Y(f.top) + Y(480))); // whole px, or the hold body shows seams
+                ctx.scale(1, -1);
+            }
+            if (art) {
+                const layers = [ // receptors go over the notes, unless the skin sets KeysUnderNotes
+                    () => notes(xs, colsPx, colsPx.map((w, i) => Y(hp) - art.lanes[i].noteH * w / 2), -1, i => art.lanes[i]),
+                    () => sk.rec.cols.forEach((c, i) => {
+                        const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
+                        if (!e) return;
+                        const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
+                        ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
+                    })
+                ];
+                for (const draw of art.over ? layers : layers.reverse()) draw();
+            }
+            drawHitLine(f, f.lefts[0], total * unit, hp);
+            ctx.restore();
 
-            // Etterna: receptors where osu!'s note lands, mirrored to the top for upscroll
             const lanePx = Array(n).fill(lane * unit);
             const ex = lefts(f.lefts[1], lanePx);
-            const center = hp - res.lanes[0].noteH * lane / 2;
-            const at = S.et.down ? center : 480 - center;
             drawField(f, f.lefts[1], lanePx, 'Etterna', '#fff');
-            ctx.beginPath(); // tall receptor images (covers) stay inside the field
-            ctx.rect(f.lefts[1], Y(f.top), lane * n * unit, Y(480) - Y(f.top));
-            ctx.clip();
-            const parts = [
-                () => notes(ex, lanePx, Array(n).fill(Y(at)), S.et.down ? -1 : 1, i => res.lanes[i]),
-                () => res.lanes.slice(0, n).forEach((art, i) => stamp(art.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]))
-            ];
-            for (const draw of res.over ? parts : parts.reverse()) draw();
+            if (on.notes && res) {
+                // Etterna's receptor height: NoteFieldY counts from 404 downscroll, 76 upscroll
+                const at = eff.Reverse ? eff.NoteFieldY + 404 : eff.NoteFieldY + 76;
+                clipField(f.lefts[1], lane * n * unit);
+                const parts = [
+                    () => notes(ex, lanePx, Array(n).fill(Y(at)), eff.Reverse ? -1 : 1, i => res.lanes[i]),
+                    () => res.lanes.slice(0, n).forEach((l, i) => stamp(l.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]))
+                ];
+                for (const draw of res.over ? parts : parts.reverse()) draw();
+                ctx.restore();
+            }
+
+            const images = S.et.judge.preview;
+            drawJudges(f, f.lefts[0], total * unit, images, etSpots(values));
+            drawJudges(f, f.lefts[1], lane * n * unit, on.judge ? images : Array(6).fill(null), etSpots(eff));
         }
 
         // =====================================================================
@@ -4018,7 +4273,7 @@
         $('sideUp').addEventListener('change', () => { S.skinPressed = false; update(); });
         $('sideDown').addEventListener('change', () => { S.skinPressed = true; update(); });
         $('inEtName').addEventListener('input', e => { S.skin.etName = e.target.value; update(); });
-        $('chkEtDown').addEventListener('change', e => { S.et.down = e.target.checked; update(); });
+        Object.keys(S.et.on).forEach(row => $(`chkEt-${row}`).addEventListener('change', e => { S.et.on[row] = e.target.checked; update(); }));
         $('chkEtSwap').addEventListener('change', e => { S.et.swap = e.target.checked; update(); });
         // A held Enter would press whichever button the focus moves to
         document.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault(); }, true);
