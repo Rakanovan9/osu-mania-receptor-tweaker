@@ -438,6 +438,17 @@ with tempfile.TemporaryDirectory() as root:
     api.etterna_install([{"path": "Assets/Judgments/half 1x6.png", "data_b64": b64("b")}], {})
     assert tree(game)["Assets/Judgments/half 1x6.png"] == b"b"
 
+    # a damaged or tampered undo file writes nothing it should not
+    record = os.path.join(game, etterna.UNDO)
+    put_bytes(prefs, PREFS + "Other=5\n")
+    before = tree(game)
+    put(record, json.dumps({"pref|Other": [7, 5], "pref|DisplayWidth": [10 ** 400, 1024]}))
+    assert api.etterna_undo() == {"restored": [], "left": ["Other", "DisplayWidth"]} and tree(game) == before
+    put(record, "[" * 100000)
+    fails(api.etterna_undo, "can't be read")
+    os.remove(record)
+    put_bytes(prefs, PREFS)
+
     # a chosen folder that is gone is not swapped for another Etterna
     etterna.PLACES.append(game)
     assert etterna.find(None) == game and etterna.find(os.path.join(root, "unplugged")) is None

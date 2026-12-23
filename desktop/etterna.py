@@ -579,7 +579,7 @@ def _old_settings(root):
         assert all(isinstance(v, list) and len(v) == 2 for v in record.values())
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, AssertionError, AttributeError):
+    except (OSError, ValueError, AssertionError, AttributeError, RecursionError):
         raise ValueError(f"{UNDO} can't be read; move it away first") from None
     return record
 
@@ -635,6 +635,8 @@ def _restorable(sid, value):
     kind = sid[0]
     if not all(re.fullmatch(r"[\w -]*", part) for part in sid[1:]):
         return False
+    if kind == "pref" and sid[1:] not in (("DisplayWidth",), ("DisplayHeight",), ("DisplayAspectRatio",)):
+        return False
     if kind in ("pref", "pc"):
         return type(value) in (bool, int, float) and (type(value) is bool or math.isfinite(value))
     if kind not in ("mod", "key", "judgment"):
@@ -671,7 +673,7 @@ def undo(root):
                 result["restored"].append(label)
             elif not _unchanged(sid, current, old):
                 result["left"].append(label)
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError):  # an unreadable file ends the undo
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):  # an unreadable file ends the undo
             result["left"].append(label)
     _write_all(edit.changed())
     result = {name: list(dict.fromkeys(labels)) for name, labels in result.items()}

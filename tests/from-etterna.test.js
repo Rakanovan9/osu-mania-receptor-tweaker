@@ -186,3 +186,16 @@ test('notes drawn by code or as models are refused, other parts are left out wit
     assert.strictEqual(span(read(res).image('KeyImage0')), null);
     assert.ok(res.notes.some(n => n.startsWith('All lanes: the receptor can\'t be read')));
 });
+
+test('a noteskin made to do harm is refused, soon', async () => {
+    const files = await skin();
+    await convert({ ...files, 'dance/Mine/metrics.ini': '[__proto__]\nsuggest=<img>\n[constructor]\nx=1\n[Global]\n' + ' '.repeat(50000) + '\n' });
+    assert.strictEqual(run('({}).suggest'), undefined);
+    await assert.rejects(convert({ ...files, 'dance/Mine/metrics.ini': ' '.repeat(70000) }), /can't read/);
+    // each file loads the next one twenty times
+    const chain = Object.fromEntries([...Array(8).keys()].map(i => [`dance/Mine/_c${i}.lua`,
+        `return Def.ActorFrame { ${`LoadActor("_c${i + 1}"),`.repeat(20)} }`]));
+    await assert.rejects(convert({ ...files, ...chain, 'dance/Mine/_c8.lua': 'return Def.Actor {}', 'dance/Mine/Down Tap Note.lua': 'return LoadActor("_c0")' }), /can't read/);
+    const huge = Object.keys(files).find(f => /Down Tap Note.*png$/i.test(f));
+    await assert.rejects(convert({ ...files, [huge]: await png(4000, 4000) }), /too large/);
+});

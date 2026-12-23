@@ -6,6 +6,8 @@
     <title>osu!mania Receptor Fixer</title>
     <meta name="description" content="Tweak, make and extract osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+    <!-- Nothing leaves this computer, whatever a downloaded skin manages to do. pywebview needs the eval. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; form-action 'none'">
     <script src="vendor/jszip.min.js" defer></script>
     <script src="etterna.js" defer></script>
     <script src="judgements.js" defer></script>
@@ -1657,7 +1659,7 @@
         // Problems worth telling the user about, for tools that read a skin PNG.
         function checkCrop(r) {
             const ab = r.d.ab;
-            if (!ab) return { level: 'err', text: 'The image has no visible pixels.' };
+            if (!ab) return { level: 'err', text: 'The image has no visible pixels.', suggest: null };
             const issues = [];
             let level = 'ok';
             let suggest = null;
@@ -2215,7 +2217,7 @@
                     const chk = checkCrop(r);
                     if (chk.level === 'err' || level === 'ok') level = chk.level;
                     if (chk.text) text += ' ' + chk.text;
-                    if (chk.suggest) suggestBtn = `<br><button class="btn" onclick="setOption('crop', '${chk.suggest}')">Center the crop on the artwork</button>`;
+                    if (chk.suggest) suggestBtn = `<br><button class="btn" onclick="setOption('crop', 'center')">Center the crop on the artwork</button>`;
                 }
                 notice.className = `msg ${level}`;
                 say('innerHTML', escapeHtml(text) + suggestBtn);

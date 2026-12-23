@@ -4,6 +4,12 @@
 
 const OSU_LONG = 8192;  // px of hold body: about five screens before osu! starts it over
 
+// Noteskins are downloaded from strangers, so one made to hang the app is given up on. Far above what real ones need.
+const NOTESKIN_TEXT = 65536; // bytes of a .lua, .ini or .redir
+const NOTESKIN_LOADS = 2000; // files loaded by files
+const NOTESKIN_WORK = 5e7;   // px drawn in all
+const SHEET_PX = 2 ** 25;    // px of one image file
+
 class NoteskinError extends Error {}
 const noteskinUnreadable = () => new NoteskinError('This noteskin draws its notes with code this app can\'t read.');
 
@@ -90,8 +96,13 @@ const noteskinPath = (skin, button, element) => noteskinFind(skin.dirs, button ?
 // The noteskin's folders in search order, their merged metrics.ini and the rules of their NoteSkin.lua
 async function noteskinOpen(src, game, name) {
     const list = async dir => { try { return (await src.list(dir)) || []; } catch { return []; } };
-    const text = async path => { const b = await src.read(path); return b ? new TextDecoder().decode(b) : ''; };
-    const skin = { src, text, dirs: [], metrics: {}, images: new Map() };
+    const text = async path => {
+        const b = await src.read(path);
+        if (b?.length > NOTESKIN_TEXT) throw noteskinUnreadable();
+        return b ? new TextDecoder().decode(b) : '';
+    };
+    // metrics: without a prototype, as its keys are whatever the noteskin wrote ("__proto__")
+    const skin = { src, text, dirs: [], metrics: Object.create(null), images: new Map(), loads: 0, work: 0 };
     const codes = [];
     const seen = new Set();
     let standalone = false;
@@ -106,11 +117,10 @@ async function noteskinOpen(src, game, name) {
         for (const line of (await text(`${dir}/metrics.ini`)).split(/\r?\n/)) {
             const head = line.match(/^\s*\[(.+?)\]/);
             if (head) { section = head[1].toLowerCase(); continue; }
-            const kv = line.match(/^\s*([^#=/][^=]*?)\s*=\s*(.*?)\s*$/);
-            if (!kv) continue;
-            const key = kv[1].toLowerCase();
-            (skin.metrics[section] ||= {})[key] ??= kv[2];
-            if (section === 'global' && key === 'fallbacknoteskin') fallback = kv[2];
+            const at = line.indexOf('='), key = line.slice(0, Math.max(0, at)).trim().toLowerCase(), value = line.slice(at + 1).trim();
+            if (!key || /^[#/]/.test(key)) continue;
+            (skin.metrics[section] ||= Object.create(null))[key] ??= value;
+            if (section === 'global' && key === 'fallbacknoteskin') fallback = value;
         }
         const lua = files.find(f => f.toLowerCase() === 'noteskin.lua');
         if (lua && !standalone) {
@@ -147,7 +157,7 @@ function luaCommands(body, metrics) {
 
 // The images a file puts on screen, bottom first: [{ file, frame, init, press }]
 async function noteskinLayers(skin, file, ctx, depth = 0) {
-    if (depth > 8) throw noteskinUnreadable();
+    if (depth > 8 || ++skin.loads > NOTESKIN_LOADS) throw noteskinUnreadable();
     const ext = file.split('.').pop().toLowerCase();
     if (ext === 'png') return [{ file, frame: 0, init: '', press: '' }];
     const next = (path, context = ctx) => {
@@ -232,6 +242,7 @@ async function noteskinImage(skin, file) {
         try { canvas = await readImage(new Blob([bytes], { type: 'image/png' })); } catch {
             throw new NoteskinError(`${file.split('/').pop()} is not a readable PNG.`);
         }
+        if (canvas.width * canvas.height > SHEET_PX) throw new NoteskinError(`${file.split('/').pop()} is too large.`);
         const name = file.split('/').pop().replace(/\.png$/i, '');
         const grid = name.replace(/\(doubleres\)/i, '').match(/ (\d+)x(\d+)\s*$/);
         skin.images.set(file, {
@@ -397,8 +408,11 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
     const sprite = async (layer, kind, wrap, tint = colour) => {
         const img = await noteskinImage(skin, layer.file);
         if (img.cols * img.rows > 1) general.add('osu! has one image per lane: notes use the chosen note colour (1/4 unless changed) and the first animation frame.');
-        const frame = noteskinFrame(skin, img, layer.frame, kind, tint);
         const px = side => Math.max(1, Math.round(side * img.res * scale));
+        const area = img.width / img.cols * (img.height / img.rows);
+        skin.work += area + area * (img.res * scale) ** 2;
+        if (skin.work > NOTESKIN_WORK) throw new NoteskinError('This noteskin\'s images are too large for this app.');
+        const frame = noteskinFrame(skin, img, layer.frame, kind, tint);
         return noteskinScale(frame, px(frame.width), px(frame.height), wrap);
     };
     // What the layers show at rest and with the key held

@@ -118,6 +118,7 @@ async function judgementsToOsu(bytes, fileName) {
     const cw = Math.floor(sheet.width / +layout[1]), ch = Math.floor(sheet.height / 6);
     if (!cw || !ch) throw new Error(`"${stem}" is too small for a ${size} sheet.`);
     const k = M2X / (/\(doubleres\)/i.test(stem) ? 2 : 1); // @2x px per sheet px
+    if (sheet.width * sheet.height > SHEET_PX || Math.max(cw, ch) * k > JUDGEMENT_MAX) throw new Error(`"${stem}" is too large.`);
     const px = srcPixels(sheet);
     const files = JUDGEMENTS.map((j, row) => {
         const cell = new ImageData(cw, ch); // the left column of a 2x6
