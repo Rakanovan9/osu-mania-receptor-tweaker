@@ -3781,7 +3781,7 @@
         // older build that finishes after a newer one is ignored.
         async function buildEtterna() {
             const sk = S.skin, name = etName();
-            const upscroll = etUpscroll(etOn(etBlocked())), swap23 = sk.keys === 4 && S.et.swap;
+            const upscroll = etUpscroll(etOn(etBlocked())), osuUp = etIni().upsidedown === '1', swap23 = sk.keys === 4 && S.et.swap;
             const key = JSON.stringify([sk.keys, upscroll, swap23]);
             // sk.rec is replaced once a key mode's files are read, also after every save into the skin
             if (S.et.key === key && S.et.rec === sk.rec) {
@@ -3795,8 +3795,8 @@
             const [skin, judge, combo] = await Promise.all([
                 (async () => {
                     const result = await etternaSkin(sk, sk.keys, { name, upscroll, swap23 });
-                    // The osu! side of the preview: drawn downscroll, with the skin's own key order
-                    return { result, osu: upscroll || swap23 ? await etternaSkin(sk, sk.keys, { name }) : result };
+                    // The osu! side of the preview: the skin's own direction and key order
+                    return { result, osu: upscroll !== osuUp || swap23 ? await etternaSkin(sk, sk.keys, { name, upscroll: osuUp }) : result };
                 })().catch(e => ({ error: errorText(e) })),
                 judgementsToEtterna({ fs, ini: sk.ini }, sk.keys, { name }).catch(e => ({ preview: [], error: errorText(e) })),
                 comboInk(fs, sk.ini).catch(() => null)
@@ -4087,16 +4087,24 @@
                 ctx.clip();
             };
 
-            // osu!mania: the skin's own receptors, at its HitPosition. Upscroll mirrors the whole field.
+            // Notes and receptors as Etterna draws them, the receptors' centers at `at`
+            const etternaArt = (xs, px, at, down, art) => {
+                const parts = [
+                    () => notes(xs, px, px.map(() => Y(at)), down ? -1 : 1, i => art.lanes[i]),
+                    () => art.lanes.forEach((l, i) => stamp(l.receptor, xs[i] + px[i] / 2, Y(at), px[i]))
+                ];
+                for (const draw of art.over ? parts : parts.reverse()) draw();
+            };
+
+            // osu!mania: the skin's own receptors, at its HitPosition. Upscroll counts it from the bottom, and the converter
+            // knows what osu! mirrors then.
+            const osuUp = etIni().upsidedown === '1';
             const colsPx = widths.map(w => w * unit);
             const xs = lefts(f.lefts[0], colsPx);
             drawField(f, f.lefts[0], colsPx, 'osu!mania', '#a4a4b0');
             clipField(f.lefts[0], total * unit);
-            if (etIni().upsidedown === '1') {
-                ctx.translate(0, Math.round(Y(f.top) + Y(480))); // whole px, or the hold body shows seams
-                ctx.scale(1, -1);
-            }
-            if (art) {
+            if (art && osuUp) etternaArt(xs, colsPx, 480 - hp + art.lanes[0].noteH * widths[0] / 2, false, art);
+            else if (art) {
                 const layers = [ // receptors go over the notes, unless the skin sets KeysUnderNotes
                     () => notes(xs, colsPx, colsPx.map((w, i) => Y(hp) - art.lanes[i].noteH * w / 2), -1, i => art.lanes[i]),
                     () => sk.rec.cols.forEach((c, i) => {
@@ -4108,7 +4116,7 @@
                 ];
                 for (const draw of art.over ? layers : layers.reverse()) draw();
             }
-            drawHitLine(f, f.lefts[0], total * unit, hp);
+            drawHitLine(f, f.lefts[0], total * unit, osuUp ? 480 - hp : hp);
             ctx.restore();
 
             const lanePx = Array(n).fill(lane * unit);
@@ -4118,11 +4126,7 @@
                 // Etterna's receptor height: NoteFieldY counts from 404 downscroll, 76 upscroll
                 const at = eff.Reverse ? eff.NoteFieldY + 404 : eff.NoteFieldY + 76;
                 clipField(f.lefts[1], lane * n * unit);
-                const parts = [
-                    () => notes(ex, lanePx, Array(n).fill(Y(at)), eff.Reverse ? -1 : 1, i => res.lanes[i]),
-                    () => res.lanes.slice(0, n).forEach((l, i) => stamp(l.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]))
-                ];
-                for (const draw of res.over ? parts : parts.reverse()) draw();
+                etternaArt(ex, lanePx, at, eff.Reverse, res);
                 ctx.restore();
             }
 

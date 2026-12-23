@@ -291,6 +291,8 @@ async function etternaSkin(sk, keys, opts = {}) {
     const up = !!opts.upscroll;
     const swap = keys === 4 && !!opts.swap23;
     const v = sk.ini.values(span);
+    // An upscroll skin: osu! mirrors its notes and keys, unless skin.ini says not to
+    const turned = up && v.upsidedown === '1';
     const rec = skinReceptors(sk.ini, keys);
     const widths = rec.widths;
     const scaleWidth = parseFloat(v.widthfornoteheightscale) > 0 ? saneWidth(parseFloat(v.widthfornoteheightscale)) : Math.min(...widths);
@@ -361,6 +363,7 @@ async function etternaSkin(sk, keys, opts = {}) {
         const tall = img => units(img) * px;
         const noteH = noteUnits * px;
         // Notes are hit with their bottom edge on HitPosition (top edge in upscroll), heads and tails too
+        const mirrored = part => turned && flags(part) !== '0';
         const place = (img, flip) => etternaPlace(img, up ? -noteH / 2 : noteH / 2 - tall(img), tall(img), flip);
         // osu! shows the tail mirrored in downscroll; the body is mirrored for Etterna's head-to-tail texture
         const flipTail = !up || flags('t') === '0';
@@ -385,16 +388,17 @@ async function etternaSkin(sk, keys, opts = {}) {
         if (endPx > capPx) say(name, 'the hold\'s end fades over more than one lane; it is squeezed into one.');
 
         const center = hp - noteH / px / 2; // where a note's center is when hit, from the top of the screen
-        const key = img => {
+        const key = (img, part) => {
             const h = img.H / (img.tier === '2x' ? M2X : M1X);
-            return etternaPlace(img, (480 - h - center) * px, h * px);
+            const flip = v[`keyflipwhenupsidedown${l.col}${part}`] ?? v.keyflipwhenupsidedown;
+            return turned ? etternaPlace(img, (center - 480) * px, h * px, flip !== '0') : etternaPlace(img, (480 - h - center) * px, h * px);
         };
-        const noteCanvas = place(note);
+        const noteCanvas = place(note, mirrored(''));
         let receptor, pressed;
         if (l.receptor) {
-            receptor = key(l.receptor);
+            receptor = key(l.receptor, '');
             if (!l.receptor.ab) say(name, 'the receptor image is blank, so the lane shows no receptor (some skins draw it on the stage instead).');
-            if (l.pressed) pressed = key(l.pressed);
+            if (l.pressed) pressed = key(l.pressed, 'd');
             else {
                 say(name, 'no pressed receptor image; the unpressed one is used.');
                 pressed = receptor;
@@ -402,12 +406,12 @@ async function etternaSkin(sk, keys, opts = {}) {
         } else {
             say(name, 'no receptor image; a faded note stands in.');
             receptor = etternaFaded(noteCanvas, 0.35);
-            pressed = l.pressed ? key(l.pressed) : etternaFaded(noteCanvas, 0.7);
+            pressed = l.pressed ? key(l.pressed, 'd') : etternaFaded(noteCanvas, 0.7);
         }
         return {
             button: name,
             note: noteCanvas,
-            head: place(head),
+            head: place(head, mirrored('h')),
             body: stretched ? etternaStretched(body, k, flipBody) : body ? etternaBody(body, k, flipBody, long) : etternaBar(),
             tail: place(tail, flipTail),
             cap,
@@ -449,7 +453,7 @@ async function etternaSkin(sk, keys, opts = {}) {
         return `${list.length === keys ? 'All lanes' : list.join(', ')}: ${text}`;
     });
     if (swap) notes.push('Down shows osu!\'s lane 3 and Up shows lane 2.');
-    if (up) notes.push('Hold bodies and tails are drawn for upscroll. Notes and receptors are not mirrored.');
+    if (up && !turned) notes.push('Hold bodies and tails are drawn for upscroll. Notes and receptors are not mirrored.');
     notes.push('Mines use Etterna\'s own.');
 
     return { game: game.game, name, files, notes, lanes: out, over };

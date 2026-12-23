@@ -170,6 +170,22 @@ test('a shorter tail is drawn mirrored in downscroll, ends where the note does, 
     assert.deepStrictEqual(span(image(noFlip, 'Left Hold Tail')), [-8, 0]);
 });
 
+test('an UpsideDown skin: notes and keys are mirrored as osu! does, unless skin.ini says not to', async () => {
+    // Note and head with art in their top quarter; the key's 100 px at 1x are 62.5 units, 125 px, its art the top 12.5
+    const files = await skin(INI4 + 'UpsideDown: 1\n', { 'mania-note1.png': await png(128, 128, 0, 0, 128, 32), 'mania-note1H.png': await png(128, 128, 0, 0, 128, 32) });
+    const down = await convert(files);
+    const up = await convert(files, 4, { name: 'x', upscroll: true });
+    for (const part of ['Tap Note', 'Hold Head', 'Go Receptor']) {
+        const [top, bottom] = span(image(down, `Left ${part}`));
+        assert.deepStrictEqual(span(image(up, `Left ${part}`)), [-bottom, -top], part);
+    }
+    assert.ok(!up.notes.some(n => n.includes('not mirrored')));
+    const kept = await convert({ ...files, 'skin.ini': INI4 + 'UpsideDown: 1\nNoteFlipWhenUpsideDown: 0\nKeyFlipWhenUpsideDown: 0\n' }, 4, { name: 'x', upscroll: true });
+    assert.deepStrictEqual(span(image(kept, 'Left Tap Note')), span(image(down, 'Left Tap Note')));
+    // Still hung from the top of the screen, but its art is at the top of its box
+    assert.ok(span(image(kept, 'Left Go Receptor'))[0] < span(image(up, 'Left Go Receptor'))[0]);
+});
+
 test('animated images use their first frame', async () => {
     const res = await convert(await skin(INI4 + 'NoteImage0: anim\n', {
         'anim-0.png': await png(128, 32), 'anim-1.png': await png(128, 128), 'anim.png': await png(128, 96)

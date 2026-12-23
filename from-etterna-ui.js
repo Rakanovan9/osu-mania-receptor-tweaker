@@ -216,13 +216,16 @@ async function feOsk(result, judgements) {
 
 async function saveOsk() {
     const result = FE.result;
-    if (!result) return;
+    if (!result || FE.saving) return;
+    FE.saving = true; // no second Save dialog
     const sheet = $('chkEtJudge').checked && FE.sheet?.of === feJob().judgement ? FE.sheet.files : [];
     const name = `${result.name}.osk`;
     try {
         if (await downloadBlob(await feOsk(result, sheet), name)) showToast(`Saved ${name}`);
     } catch (e) {
         showToast(`Could not save the skin: ${e && e.message ? e.message : e}`);
+    } finally {
+        FE.saving = false;
     }
 }
 
