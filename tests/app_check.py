@@ -190,8 +190,8 @@ with tempfile.TemporaryDirectory() as root:
 # ---- Etterna's settings, on a made-up install ----
 SECRETS = ("sekrit-user", "sekrit-token", "sekrit-osu", "sekrit-xml", "sekrit-pref")
 CONFIG = """return {
-  BPMDisplay= true, ComboLabel= true, ConvertedAspectRatio= true, CurrentHeight= 480,
-  CurrentWidth= 640, ReceptorSize= 100, UserName= "sekrit-user", PasswordToken= "sekrit-token",
+  BPMDisplay= true, ComboLabel= true, ConvertedAspectRatio= true, CurrentHeight= 720,
+  CurrentWidth= 960, ReceptorSize= 100, UserName= "sekrit-user", PasswordToken= "sekrit-token",
   GameplayXYCoordinates= {
     ["4K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0},
     ["7K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0}},
@@ -346,7 +346,7 @@ with tempfile.TemporaryDirectory() as root:
     assert info["values"]["7"]["ReceptorSize"] == 109 and info["values"]["7"]["NoteFieldY"] == 0
     after = tree(game)
     assert not [n for n in after if n.endswith(".part")]
-    assert b"CurrentWidth= 853.333333" in after["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
+    assert b"CurrentWidth= 1280" in after["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
     assert b"<dance>C903, Reverse, Overhead, mine</dance>" in after["Save/LocalProfiles/00000000/Etterna.xml"]
     # Etterna gives a key to one button: ours took "/" from Select
     assert after["Save/Keymaps.ini"].split(b"\r\n")[1:6] == [

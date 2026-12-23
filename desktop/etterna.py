@@ -521,11 +521,11 @@ def _changes(root, edit, settings, files):
         for name in ("DisplayWidth", "DisplayHeight"):
             change(("pref", name), settings[name])
         change(("pref", "DisplayAspectRatio"), round(ratio, 6))
-        # The theme rescales X positions saved for another screen width, which would move the ones written here
+        # Rebirth (720 units tall) rescales X positions saved for another width, which would move the ones written here
         try:
             sid = ("pc", mine(), "", "CurrentWidth")
-            if abs(edit.get(sid) - 480 * ratio) > 1:
-                change(sid, round(480 * ratio, 6))
+            if abs(edit.get(sid) - 720 * ratio) > 1:
+                change(sid, round(720 * ratio, 6))
         except ValueError:
             pass  # no theme settings yet: nothing to rescale
     for name, table in CONFIG.items():
