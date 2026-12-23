@@ -2,13 +2,18 @@
 gives the page a native "Save as" dialog and skin folder access through window.pywebview.api."""
 
 import base64
+import json
 import os
+import re
 import sys
+import threading
+import winreg
 
 import webview
 
 APP_TITLE = "osu!mania Receptor Fixer"
 SKINS_DIR = os.path.expandvars(r"%LOCALAPPDATA%\osu!\Skins")
+BACKUP_DIR = "_receptor backup"
 
 
 def web_root():
@@ -19,23 +24,135 @@ def web_root():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _settings_file():
+    return os.path.join(os.environ.get("APPDATA", ""), "Receptor Fixer", "settings.json")
+
+
+def _registry_commands():
+    """The "open with" commands osu! (stable) registered; lazer has no skin folders."""
+    for name in ("osustable.File.osk", "osustable.Uri.osu", "osu!"):
+        try:
+            key = rf"Software\Classes\{name}\shell\open\command"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+                yield str(winreg.QueryValueEx(handle, "")[0])
+        except OSError:
+            pass
+
+
+def _list_skins(folder):
+    """[{"name", "time"}] of the direct subfolders with a skin.ini, newest first."""
+    skins = []
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                ini = os.path.join(entry.path, "skin.ini")
+                try:
+                    if os.path.isfile(ini):
+                        time = max(os.stat(entry.path).st_mtime, os.stat(ini).st_mtime)
+                        skins.append({"name": entry.name, "time": int(time * 1000)})
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return sorted(skins, key=lambda s: s["time"], reverse=True)
+
+
+def _current_skin(folder, names):
+    """The skin osu! uses, from its .cfg. That file also holds the login: keep nothing but the Skin line."""
+    cfg = os.path.join(os.path.dirname(folder), f"osu!.{os.environ.get('USERNAME', '')}.cfg")
+    try:
+        with open(cfg, encoding="utf-8-sig", errors="replace") as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip() == "Skin":
+                    value = value.strip().casefold()
+                    return next((n for n in names if n.casefold() == value), None)
+    except OSError:
+        pass
+    return None
+
+
+def _ask_folder(start):
+    result = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, directory=start or "")
+    if not result:
+        return None
+    return result if isinstance(result, str) else result[0]
+
+
 class Api:
     def __init__(self):
         self._skins = {}  # id -> skin folder the page opened; each call names its own, so a write cannot reach another
+        self._lock = threading.Lock()
+        try:
+            with open(_settings_file(), encoding="utf-8") as f:
+                self._choice = str(json.load(f)["skins_folder"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self._choice = None
+
+    def _skins_folder(self):
+        """(folder, its skins) from the saved choice, the registry or the default place; else (None, [])."""
+        def candidates():
+            yield self._choice
+            for command in _registry_commands():
+                exe = re.match(r'\s*(?:"([^"]+)"|(.+?\.exe))', command, re.I)
+                if exe:
+                    yield os.path.join(os.path.dirname(exe[1] or exe[2]), "Skins")
+            yield SKINS_DIR
+
+        for folder in candidates():
+            skins = _list_skins(folder) if folder else []
+            if skins:
+                return folder, skins
+        return None, []
+
+    def skins_info(self):
+        folder, skins = self._skins_folder()
+        current = _current_skin(folder, [s["name"] for s in skins]) if folder else None
+        return {"folder": folder, "found": bool(folder), "current": current, "skins": skins}
+
+    def choose_skins_folder(self):
+        """Lets the user pick the Skins folder (or the osu! folder). Returns skins_info(),
+        None if cancelled, or False if there are no skins there."""
+        picked = _ask_folder(self._skins_folder()[0])
+        if not picked:
+            return None
+        # not realpath: osu!'s .cfg is beside Skins even when Skins is a junction to another place
+        folder = os.path.abspath(picked)
+        if not _list_skins(folder):
+            folder = os.path.join(folder, "Skins")
+            if not _list_skins(folder):
+                return False
+        self._choice = folder
+        try:
+            path = _settings_file()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"skins_folder": folder}, f)
+        except OSError:
+            pass  # still used until the app closes
+        return self.skins_info()
 
     def pick_skin(self):
         """Shows a folder dialog (starting in osu!'s Skins folder). Returns {"id", "name"} of the picked skin,
         None if cancelled, or False if the folder has no skin.ini."""
-        start = SKINS_DIR if os.path.isdir(SKINS_DIR) else ""
-        result = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, directory=start)
-        if not result:
-            return None
-        folder = os.path.realpath(result if isinstance(result, str) else result[0])
+        picked = _ask_folder(self._skins_folder()[0])
+        return self._open(picked) if picked else None
+
+    def open_skin(self, name):
+        """Like pick_skin for a skin listed by skins_info(), else False. Only a listed name, never a path."""
+        folder, skins = self._skins_folder()
+        if not any(s["name"] == name for s in skins):
+            return False
+        return self._open(os.path.join(folder, name), name)
+
+    def _open(self, folder, name=None):
+        folder = os.path.realpath(folder)
         if not os.path.isfile(os.path.join(folder, "skin.ini")):
             return False
-        skin = len(self._skins) + 1
-        self._skins[skin] = folder
-        return {"id": skin, "name": os.path.basename(folder)}
+        with self._lock:
+            skin = len(self._skins) + 1
+            self._skins[skin] = folder
+        return {"id": skin, "name": name or os.path.basename(folder)}
 
     def _path(self, skin, rel):
         root = self._skins.get(skin)
@@ -62,6 +179,49 @@ class Api:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(base64.b64decode(data_b64))
+        return True
+
+    def list_backups(self, skin):
+        """[{"dir", "files"}] of the skin's backups, newest first."""
+        try:
+            root = self._path(skin, BACKUP_DIR)
+            names = os.listdir(root)
+        except (ValueError, OSError):
+            return []
+        found = []
+        for name in names:
+            stamp = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d-\d\d-\d\d)(?: \((\d+)\))?", name)
+            if not stamp:
+                continue
+            top = os.path.join(root, name)
+            files = sorted(os.path.relpath(os.path.join(d, f), top).replace("\\", "/")
+                           for d, _, inside in os.walk(top) for f in inside)
+            if files:
+                order = (stamp[1], int(stamp[2] or 0))
+                found.append((order, {"dir": f"{BACKUP_DIR}/{name}", "files": files}))
+        return [backup for _, backup in sorted(found, key=lambda b: b[0], reverse=True)]
+
+    def file_times(self, skin, rels):
+        """{rel: modified time in ms, or None if the skin has no such file}."""
+        times = {}
+        for rel in rels:
+            try:
+                path = self._path(skin, rel)
+                times[rel] = os.stat(path).st_mtime * 1000 if os.path.isfile(path) else None
+            except (ValueError, OSError):
+                times[rel] = None
+        return times
+
+    def show_in_folder(self, skin, rel=""):
+        """Opens a folder of the skin in Explorer. Only a real folder, so it can never start or open a file."""
+        try:
+            path = self._path(skin, rel)
+            if not os.path.isdir(path):
+                return False
+            # the trailing backslash stops "foo" from starting a "foo.exe" beside it
+            os.startfile(os.path.join(path, ""))
+        except (ValueError, OSError):
+            return False
         return True
 
     def save_file(self, name, data_b64):
