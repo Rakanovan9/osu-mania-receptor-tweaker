@@ -363,10 +363,25 @@ function noteskinShows({ data }) {
     return false;
 }
 
+// The colour a note reads as: its saturated pixels count most, so a white rim or a black inside does not grey it
+function noteskinSwatch({ data }) {
+    const sum = [0, 0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+        const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
+        const weight = data[i + 3] * ((max - min) ** 2 + 16);
+        for (let c = 0; c < 3; c++) sum[c] += data[i + c] * weight;
+        sum[3] += weight;
+    }
+    return sum.slice(0, 3).map(v => Math.round(v / (sum[3] || 1)));
+}
+
 // ---- the conversion ----
 
 // src: { list: folder => [names], read: path => bytes or null }, paths relative to NoteSkins.
-async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 402, colour = 0 } = {}) {
+// hitPosition: a number, or a function of the note's height (both in skin.ini units).
+// upscroll: the images are made for a skin with UpsideDown, where osu! mirrors every one of them.
+// Returns { keys, files, section, notes, noteHeight, colours: [{ colour: what to pass as colour, rgb }] }.
+async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 402, colour = 0, upscroll = false } = {}) {
     const lanes = Object.values(ETTERNA_GAMES).find(g => g.game === game)?.lanes;
     if (!lanes) throw new Error('Only dance (4K) and kb7 (7K) noteskins can be turned into an osu! skin.');
     const keys = lanes.length;
@@ -379,15 +394,15 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
     const general = new Set();
 
     // One layer at its size in the lane
-    const sprite = async (layer, kind, wrap) => {
+    const sprite = async (layer, kind, wrap, tint = colour) => {
         const img = await noteskinImage(skin, layer.file);
         if (img.cols * img.rows > 1) general.add('osu! has one image per lane: notes use the chosen note colour (1/4 unless changed) and the first animation frame.');
-        const frame = noteskinFrame(skin, img, layer.frame, kind, colour);
+        const frame = noteskinFrame(skin, img, layer.frame, kind, tint);
         const px = side => Math.max(1, Math.round(side * img.res * scale));
         return noteskinScale(frame, px(frame.width), px(frame.height), wrap);
     };
     // What the layers show at rest and with the key held
-    const draw = async (lane, found, kind) => {
+    const draw = async (lane, found, kind, tint) => {
         const rest = [], down = [];
         for (const layer of found.layers) {
             const add = /blendmode_add/i.test(layer.init + layer.press);
@@ -400,7 +415,7 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
             const atPress = pressed !== 0 && !/visible\W*false/i.test(layer.press) && (pressed > 0 || atRest);
             if (glow && !(pressed > 0)) say(lane, 'glow effects (pulsing or flashing layers) are left out.');
             if (!atRest && !atPress) continue;
-            const img = await sprite(layer, kind);
+            const img = await sprite(layer, kind, false, tint);
             if (atRest && /(?<![a-z])(x|y|addx|addy|zoom[xy]?|zoomto|basezoom|rotationz)\W+-?\.?\d/i.test(layer.init)) {
                 say(lane, 'a layer is moved or resized by code; it is drawn in the middle at its own size.');
             }
@@ -448,13 +463,27 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
         return `${folder}/${part}${lane + 1}`;
     };
     const blank = height => new ImageData(width, height);
+    // Art that Etterna shows the same way in both directions: mirrored here, so that osu!'s mirroring undoes it
+    const upright = img => upscroll && img ? noteskinFlip(img) : img;
+    let noteHeight = 0;
+    const colours = [];
 
     for (const [i, button] of lanes.entries()) {
         // Without the note there is nothing to show, so its errors are the caller's
         const tap = await noteskinElement(skin, button, 'Tap Note');
         const [noteArt] = tap ? await draw(button, tap, 'TapNote') : [null];
         if (!noteArt || !noteskinShows(noteArt)) throw new NoteskinError(`This noteskin has no note image this app can read for ${button}.`);
-        const note = fit(button, noteArt);
+        const note = fit(button, upright(noteArt));
+        if (!i) {
+            noteHeight = note.height / M2X;
+            if (typeof hitPosition === 'function') hitPosition = hitPosition(noteHeight);
+            // The colours it really has: those that look different, of the ones its metrics count
+            const count = Math.min(16, parseInt(skin.metrics.notedisplay?.tapnotenotecolorcount, 10) || 8);
+            for (let c = 0; c < count; c++) {
+                const rgb = noteskinSwatch((await draw(button, tap, 'TapNote', c))[0]);
+                if (colours.every(o => Math.max(...o.rgb.map((v, k) => Math.abs(v - rgb[k]))) > 24)) colours.push({ colour: c, rgb });
+            }
+        }
 
         const headArt = await optional(button, 'hold head', async () => {
             const e = await noteskinElement(skin, button, 'Hold Head Inactive');
@@ -462,7 +491,7 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
         });
         // Not shorter than the note, so that both have their middle at the same height
         const head = headArt && noteskinShows(headArt)
-            ? fit(button, headArt, Math.max(headArt.height, note.height), Math.max(0, Math.floor((note.height - headArt.height) / 2)))
+            ? fit(button, upright(headArt), Math.max(headArt.height, note.height), Math.max(0, Math.floor((note.height - headArt.height) / 2)))
             : note;
         if (head === note) say(button, 'no hold head; the tap note is used.');
 
@@ -480,7 +509,8 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
         let body = await part('Hold Body Active', 'hold body', true);
         let cap = await part('Hold Bottomcap Active', 'hold end cap');
         if (!body) say(button, 'holds have no visible body.');
-        if (flip) [body, cap] = [body && noteskinFlip(body), cap && noteskinFlip(cap)];
+        // In upscroll Etterna never mirrors them, so here they are mirrored for osu! to turn back
+        if (flip || upscroll) [body, cap] = [body && noteskinFlip(body), cap && noteskinFlip(cap)];
         const capTop = bodyEnd - (cap?.height || 0);
         const row = (out, to, y) => {
             if (y >= bodyEnd) { if (body) noteskinRow(out, to, body, (y - bodyEnd) % body.height); }
@@ -501,7 +531,7 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
             return e && (await draw(button, e, null))[0];
         });
         if (tailArt && noteskinShows(tailArt)) {
-            const own = v.flipheadandtailwhenreverse === '1' && flip ? noteskinFlip(tailArt) : tailArt;
+            const own = upscroll || v.flipheadandtailwhenreverse === '1' && flip ? noteskinFlip(tailArt) : tailArt;
             const top = (head.height - own.height) >> 1;
             tail = noteskinStack([{ img: tail }, { img: fit(button, own, head.height, top) }]);
         }
@@ -519,8 +549,8 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
             return fit(button, art, Math.max(1, Math.round((480 - middle) * M2X + art.height / 2)));
         };
         if (!up || !noteskinShows(up)) say(button, 'no receptor to show.');
-        const upName = put('key', i, key(up));
-        const downName = put('press', i, key(down || up));
+        const upName = put('key', i, key(upright(up)));
+        const downName = put('press', i, key(upright(down || up)));
         if (upName === downName) say(button, 'no pressed look; the unpressed receptor is used.');
 
         lines.push(`KeyImage${i}: ${upName}`, `KeyImage${i}D: ${downName}`, `NoteImage${i}: ${put('note', i, note)}`,
@@ -544,5 +574,5 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
         const list = [...new Set(who)];
         return `${list.length === keys ? 'All lanes' : list.join(', ')}: ${text}`;
     });
-    return { keys, files: files.map(({ path, canvas }) => ({ path, canvas })), section, notes: [...notes, ...general] };
+    return { keys, files: files.map(({ path, canvas }) => ({ path, canvas })), section, notes: [...notes, ...general], noteHeight, colours };
 }

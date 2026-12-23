@@ -291,7 +291,7 @@ class Api:
     def save_file(self, name, data_b64):
         """Shows a Save dialog and writes the file. Returns the path, or None if cancelled."""
         ext = os.path.splitext(name)[1].lower()
-        file_types = ("ZIP archive (*.zip)",) if ext == ".zip" else ("PNG image (*.png)",)
+        file_types = ({".zip": "ZIP archive (*.zip)", ".osk": "osu! skin (*.osk)"}.get(ext, "PNG image (*.png)"),)
         result = webview.windows[0].create_file_dialog(
             webview.SAVE_DIALOG, save_filename=name, file_types=file_types
         )
