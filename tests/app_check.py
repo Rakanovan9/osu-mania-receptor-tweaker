@@ -12,11 +12,13 @@ window = types.SimpleNamespace(create_file_dialog=lambda *a, **k: picked and [pi
 sys.modules["webview"] = types.SimpleNamespace(windows=[window], FOLDER_DIALOG=0)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "desktop"))
 import app  # noqa: E402
+import etterna  # noqa: E402
 from app import Api  # noqa: E402
 
 # never the real registry, %APPDATA% or osu! folder
 commands, opened = [], []
 app._registry_commands = lambda: iter(commands)
+etterna.PLACES = []  # never a real Etterna either
 os.startfile = opened.append
 os.environ["USERNAME"] = "tester"
 
@@ -183,4 +185,222 @@ with tempfile.TemporaryDirectory() as root:
     for bad in ("skin.ini", "..", "../Old", "gone", "Q:/", root):
         assert api.show_in_folder(skin["id"], bad) is False, bad
     assert api.show_in_folder(99) is False and not opened
+
+
+# ---- Etterna's settings, on a made-up install ----
+SECRETS = ("sekrit-user", "sekrit-token", "sekrit-osu", "sekrit-xml", "sekrit-pref")
+CONFIG = """return {
+  BPMDisplay= true, ComboLabel= true, ConvertedAspectRatio= true, CurrentHeight= 480,
+  CurrentWidth= 640, ReceptorSize= 100, UserName= "sekrit-user", PasswordToken= "sekrit-token",
+  GameplayXYCoordinates= {
+    ["4K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0},
+    ["7K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0}},
+  GameplaySizes= {
+    ["4K"]= {ComboZoom= 0.6, NoteFieldSpacing= 0},
+    ["7K"]= {ComboZoom= 0.6, NoteFieldSpacing= 0}}}"""
+PREFS = ("[Options]\nDefaultLocalProfileIDP1=\nDisplayAspectRatio=1.333333\nDisplayHeight=768\nDisplayWidth=1024\n"
+         "LastSeenInputDevices=sekrit-pref\n")
+XML = ("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Stats>\n\t<GeneralData>\n\t\t<DisplayName>sekrit-xml</DisplayName>\n"
+       "\t\t<Guid>0123abcd</Guid>\n\t\t<DefaultModifiers>\n\t\t\t<dance>C800, Overhead, default</dance>\n"
+       "\t\t</DefaultModifiers>\n\t</GeneralData>\n\t<SongScores><Guid>ffff</Guid></SongScores>\n</Stats>\n")
+KEYMAPS = ("[dance]\n1_Down=::Key_x\n1_Left=::Key_z\n1_Right=::Key_period\n1_Select=::Key_/\n1_Up=::Key_comma\n"
+           "2_Left=::Key_KP 4\n\n")
+CFG = ("Password = sekrit-osu\nUsername = sekrit-user\nToken = sekrit-token\nSkin = New\nManiaSpeed = 30\nWidth = 1280\n"
+       "Height = 720\nFullscreen = 0\nManiaLayouts4K = Z C OemComma OemQuestion\nManiaLayoutSelected4K = 0\n")
+
+
+def put_bytes(path, text, eol="\r\n"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(text.replace("\n", eol).encode())
+
+
+def tree(folder):
+    """{relative path: bytes} of every file."""
+    found = {}
+    for d, _, names in os.walk(folder):
+        for name in names:
+            with open(os.path.join(d, name), "rb") as f:
+                found[os.path.relpath(os.path.join(d, name), folder).replace("\\", "/")] = f.read()
+    return found
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def quiet(value):
+    text = json.dumps(value)
+    assert not [s for s in SECRETS if s in text], text
+    return value
+
+
+def fails(call, part):
+    try:
+        call()
+    except ValueError as error:
+        quiet(str(error))
+        assert part in str(error), error
+        return
+    raise SystemExit(f"not refused: {part}")
+
+
+with tempfile.TemporaryDirectory() as root:
+    root = os.path.realpath(root)
+    os.environ["APPDATA"] = os.path.join(root, "appdata")
+    game = os.path.join(root, "Etterna")
+    profile = os.path.join(game, "Save", "LocalProfiles", "00000000")
+    config = os.path.join(profile, "Rebirth_settings", "playerConfig.lua")
+    xml = os.path.join(profile, "Etterna.xml")
+    assets = os.path.join(game, "Save", "Rebirth_settings", "assetsConfig.lua")
+    prefs = os.path.join(game, "Save", "Preferences.ini")
+    keymaps = os.path.join(game, "Save", "Keymaps.ini")
+    put(os.path.join(game, "Program", "Etterna.exe"))
+    put(os.path.join(game, "Themes", "Rebirth", "ThemeInfo.ini"))
+    put(os.path.join(game, "NoteSkins", "dance", "default", "NoteSkin.lua"), "return {}")
+    put(os.path.join(game, "NoteSkins", "kb7", "default", "NoteSkin.lua"), "return {}")
+    put(os.path.join(game, "Assets", "Judgments", "default 1x6 (Doubleres).png"), "d")
+    put_bytes(config, CONFIG, "\n")
+    put_bytes(prefs, PREFS)
+    put_bytes(xml, XML)
+    put_bytes(keymaps, KEYMAPS)
+    put_bytes(assets, 'return {\n  judgment= {default= "Assets/Judgments/default 1x6 (Doubleres).png"}}', "\n")
+    osu = os.path.join(root, "osu!")
+    make_skin(os.path.join(osu, "Skins"), "New")
+    put(os.path.join(osu, "osu!.tester.cfg"), CFG)
+    app.SKINS_DIR = os.path.join(osu, "Skins")
+
+    real_running = etterna.running
+    api = Api()
+    assert api.osu_settings() == {"ManiaSpeed": "30", "Width": "1280", "Height": "720", "Fullscreen": "0",
+                                  "ManiaLayouts4K": "Z C OemComma OemQuestion", "ManiaLayoutSelected4K": "0"}
+    assert api.etterna_info()["found"] is False and api.etterna_list("NoteSkins") == {"dirs": [], "files": []}
+    fails(lambda: api.etterna_install([], {}), "not found")
+    picked = None
+    assert api.choose_etterna_folder() is None
+    picked = osu
+    assert api.choose_etterna_folder() is False
+    picked = game
+    info = quiet(api.choose_etterna_folder())
+    assert info["found"] and info["theme"] and not info["running"] and not info["can_undo"] and info["folder"] == game
+    assert Api().etterna_info()["folder"] == game and Api().skins_info()["found"]  # both choices are kept
+    assert info["noteskins"] == {"dance": ["default"], "kb7": ["default"]}
+    assert info["judgements"] == ["Assets/Judgments/default 1x6 (Doubleres).png"]
+    assert info["values"]["4"] == {
+        "keyCount": 4, "DisplayWidth": 1024, "DisplayHeight": 768, "DisplayAspectRatio": 1.333333,
+        "ReceptorSize": 100, "ComboLabel": True, "NoteFieldX": 0, "NoteFieldY": 0, "JudgmentX": 0, "JudgmentY": -40,
+        "ComboX": 30, "ComboY": -12.5, "NoteFieldSpacing": 0, "ComboZoom": 0.6, "Reverse": False, "CMod": 800,
+        "NoteSkin": "default", "Keys": [None, None, None, None]}
+    assert info["values"]["7"]["Keys"] == [None] * 7 and "CMod" not in info["values"]["7"]
+
+    # reading: only noteskins and judgements
+    assert api.etterna_list("NoteSkins/dance") == {"dirs": ["default"], "files": []}
+    assert api.etterna_read("NoteSkins/dance/default/NoteSkin.lua") == b64("return {}")
+    assert api.etterna_read("Assets/Judgments/default 1x6 (Doubleres).png") == b64("d")
+    for bad in ("Save/Preferences.ini", "NoteSkins/../Save/Preferences.ini", "../osu!/osu!.tester.cfg", config,
+                "Assets/Judgments/../../Save/Keymaps.ini", "//server/share/x", r"\\server\share\x", "Q:/x"):
+        assert api.etterna_read(bad) is None and api.etterna_list(bad) == {"dirs": [], "files": []}, bad
+
+    skin = "NoteSkins/dance/mine/"
+    files = [{"path": skin + "NoteSkin.lua", "data_b64": b64("-- One image per lane and part: x\n")},
+             {"path": skin + "Left Tap Note (doubleres).png", "data_b64": b64("png")},
+             {"path": "Assets/Judgments/osu 1x6.png", "data_b64": b64("j")}]
+    wanted = {"keyCount": 4, "DisplayWidth": 1600, "DisplayHeight": 900, "ReceptorSize": 109, "ComboLabel": False,
+              "NoteFieldX": 2.5, "NoteFieldY": 20.11, "NoteFieldSpacing": 0, "JudgmentX": 0, "JudgmentY": -75,
+              "ComboX": 24, "ComboY": -98.5, "ComboZoom": 0.838, "CMod": 903, "Reverse": True, "NoteSkin": "mine",
+              "Keys": ["z", "c", "comma", "/"], "Judgment": "Assets/Judgments/osu 1x6.png"}
+    before = tree(game)
+
+    # everything that must be refused leaves every file as it was
+    etterna.running = lambda folder: True
+    fails(lambda: api.etterna_install(files, wanted), "close Etterna")
+    fails(api.etterna_undo, "close Etterna")
+    etterna.running = lambda folder: False
+    for path in ("Save/Keymaps.ini", "NoteSkins/dance/x.lua", "NoteSkins/pump/a/b.png", "NoteSkins/dance/a/b.exe",
+                 "NoteSkins/dance/../x/b.png", "NoteSkins/dance/a./b.png", "NoteSkins/dance/a b/c.png",
+                 "Assets/Judgments/a.lua", "Assets/Judgments/../a.png", "C:/x.png", "NoteSkins/dance/con/a.png"):
+        fails(lambda: api.etterna_install([{"path": path, "data_b64": b64("x")}], {}), "not a noteskin")
+    fails(lambda: api.etterna_install([{"path": "NoteSkins/dance/default/x.png", "data_b64": b64("x")}], {}), "not made by")
+    fails(lambda: api.etterna_install([{"path": "Assets/Judgments/default 1x6 (Doubleres).png", "data_b64": b64("x")}], {}),
+          "other content")
+    for name, value in (("ReceptorSize", "109"), ("ReceptorSize", True), ("NoteFieldY", float("nan")), ("CMod", 9.5),
+                        ("ComboLabel", 0), ("NoteSkin", "a, C9999"), ("NoteSkin", "gone"), ("Keys", ["z", "z", "c", "v"]),
+                        ("Keys", ["z", "c", "v", "\n[x]"]), ("Judgment", 'Assets/Judgments/a".png'), ("UserName", "x"),
+                        ("DisplayWidth", 5), ("keyCount", 5)):
+        try:
+            api.etterna_install(files, {**wanted, name: value})
+            raise SystemExit(f"not refused: {name}={value!r}")
+        except ValueError:
+            pass
+    assert tree(game) == before
+    for broken in (CONFIG.replace('ComboY= -12.5, ', ""), CONFIG.replace("ReceptorSize= 100", "ReceptorSize= 1, ReceptorSize= 2")):
+        put_bytes(config, broken, "\n")
+        missing = tree(game)
+        fails(lambda: api.etterna_install(files, wanted), "exactly once")
+        assert tree(game) == missing
+    put_bytes(config, CONFIG, "\n")
+
+    assert api.etterna_install(files, wanted) is True
+    info = quiet(api.etterna_info())
+    assert info["can_undo"] and info["values"]["4"] == {**wanted, "DisplayAspectRatio": 1.777778}
+    assert info["values"]["7"]["ReceptorSize"] == 109 and info["values"]["7"]["NoteFieldY"] == 0
+    after = tree(game)
+    assert not [n for n in after if n.endswith(".part")]
+    assert b"CurrentWidth= 853.333333" in after["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
+    assert b"<dance>C903, Reverse, Overhead, mine</dance>" in after["Save/LocalProfiles/00000000/Etterna.xml"]
+    # Etterna gives a key to one button: ours took "/" from Select
+    assert after["Save/Keymaps.ini"].split(b"\r\n")[1:6] == [
+        b"1_Down=Key_c::Key_x", b"1_Left=Key_z", b"1_Right=Key_/::Key_period", b"1_Select=", b"1_Up=Key_comma"]
+    for name, data in after.items():
+        if name.endswith("old settings.json"):
+            quiet(data.decode())
+
+    # a second install keeps the first old values; undo brings every settings file back byte for byte
+    assert api.etterna_install(files, {**wanted, "ReceptorSize": 120, "CMod": 800}) is True
+    result = quiet(api.etterna_undo())
+    assert result["left"] == [] and {"ReceptorSize", "Keys", "Judgment", "NoteSkin"} <= set(result["restored"]), result
+    assert "0123abcd" not in json.dumps(result)
+    restored = tree(game)
+    assert {n: d for n, d in restored.items() if n in before} == before
+    assert sorted(set(restored) - set(before)) == sorted(f["path"] for f in files)  # they stay
+    assert api.etterna_undo() == {"restored": [], "left": []}
+
+    # what was changed afterwards is left alone, and said
+    api.etterna_install([], {"keyCount": 4, "ReceptorSize": 109, "CMod": 903})
+    text = tree(game)["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"].decode()
+    put_bytes(config, text.replace("ReceptorSize= 109", "ReceptorSize= 130"), "\n")
+    assert api.etterna_undo() == {"restored": ["CMod"], "left": ["ReceptorSize"]}
+    assert b"ReceptorSize= 130" in tree(game)["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
+    put_bytes(config, CONFIG, "\n")
+
+    # 7K on an Etterna that never had 7K keys or modifiers, nor a picked judgement
+    put_bytes(xml, XML.replace("<DefaultModifiers>\n\t\t\t<dance>C800, Overhead, default</dance>\n\t\t</DefaultModifiers>",
+                               "<DefaultModifiers/>"))
+    os.remove(assets)
+    before = tree(game)
+    seven = {"keyCount": 7, "CMod": 700, "Reverse": True, "NoteSkin": "default", "Keys": ["s", "d", "f", None, "j", "k", "l"],
+             "Judgment": "Assets/Judgments/osu 1x6.png"}
+    api.etterna_install([], seven)
+    now = quiet(api.etterna_info())["values"]["7"]
+    assert {k: now[k] for k in seven} == seven
+    assert b"[kb7]\r\n1_Key1=Key_s\r\n1_Key2=Key_d\r\n" in tree(game)["Save/Keymaps.ini"]
+    assert api.etterna_undo()["left"] == []
+    restored = tree(game)
+    assert restored["Save/LocalProfiles/00000000/Etterna.xml"] == before["Save/LocalProfiles/00000000/Etterna.xml"]
+    assert restored["Save/Keymaps.ini"] == before["Save/Keymaps.ini"] + b"[kb7]\r\n"
+    assert restored["Save/Rebirth_settings/assetsConfig.lua"] == b"return {judgment= {}}"
+
+    # several profiles: the default one, else refused
+    put_bytes(os.path.join(game, "Save", "LocalProfiles", "00000001", "Etterna.xml"), XML)
+    fails(lambda: api.etterna_install([], {"keyCount": 4, "CMod": 500}), "several")
+    assert "several" in quiet(api.etterna_info())["problem"]
+    put_bytes(prefs, PREFS.replace("IDP1=", "IDP1=00000000"))
+    api.etterna_install([], {"keyCount": 4, "CMod": 500})
+    assert api.etterna_info()["values"]["4"]["CMod"] == 500
+
+    # the real process check: this Python runs from its own folder, nothing from the made-up one
+    etterna.running = real_running
+    assert real_running(sys.base_prefix) is True and real_running(game) is False
+    with open(os.path.join(root, "osu!", "osu!.tester.cfg"), encoding="utf-8") as f:
+        assert f.read() == CFG
 print("ok")
