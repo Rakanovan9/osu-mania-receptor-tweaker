@@ -9,7 +9,8 @@ const ETTERNA_GAMES = {
 const ETTERNA_W = 128;      // px per lane: a lane is 64 units wide and "(doubleres)" pixels count half
 const ETTERNA_HALF = 1024;  // most px above / below a sprite's center: past the screen, and Etterna's 2048 texture limit
 
-const ETTERNA_LUA = `local ret = ... or {}
+// over: osu! draws the receptors over the notes, unless the skin sets KeysUnderNotes
+const etternaLua = over => `local ret = ... or {}
 
 -- One image per lane and part: no Active / Inactive copies, rolls look like holds, lifts and fakes like taps
 local OldRedir = ret.Redir
@@ -18,7 +19,10 @@ ret.Redir = function(sButton, sElement)
 	-- The game's default skin has its own "Down Receptor", which would win over a fallback file
 	if sElement == "Receptor" then
 		return "", "Fallback Receptor"
-	end
+	end${over ? `
+	if sElement == "Explosion" then
+		return "", "Fallback Over Receptor"
+	end` : ''}
 	sElement = sElement:gsub(" Active$", ""):gsub(" Inactive$", "")
 	sElement = sElement:gsub("^Roll ", "Hold ")
 	if sElement == "Tap Lift" or sElement == "Tap Fake" then
@@ -42,19 +46,46 @@ end
 return ret
 `;
 
-const ETTERNA_RECEPTOR_LUA = `local sButton = Var "Button"
+const etternaReceptorLua = (press, lift, more = '') => `local sButton = Var "Button"
 
 return Def.ActorFrame {
 	Def.Sprite {
 		Texture = NOTESKIN:GetPath(sButton, "Go Receptor"),
-		PressCommand = function(self) self:visible(false) end,
-		LiftCommand = function(self) self:visible(true) end
+		${press} = function(self) self:visible(false) end,
+		${lift} = function(self) self:visible(true) end
 	},
 	Def.Sprite {
 		Texture = NOTESKIN:GetPath(sButton, "Pressed Receptor"),
 		InitCommand = function(self) self:visible(false) end,
-		PressCommand = function(self) self:visible(true) end,
-		LiftCommand = function(self) self:visible(false) end
+		${press} = function(self) self:visible(true) end,
+		${lift} = function(self) self:visible(false) end
+	}${more}
+}
+`;
+
+// The explosion is the one layer Etterna draws after the notes that also follows a theme's column size and
+// spacing (its "Ovceptor" does not). It is not told about key presses, so the normal receptor passes them on.
+// shortcut: Etterna's Dark option does not hide this layer; upgrade if someone plays with it.
+const ETTERNA_OVER_LUA = etternaReceptorLua('["OsuPress" .. sButton .. "MessageCommand"]', '["OsuLift" .. sButton .. "MessageCommand"]',
+    ',\n\tLoadActor(NOTESKIN:GetPath(sButton, "Explosion"))');
+
+const ETTERNA_UNDER_LUA = `local sButton = Var "Button"
+
+-- In play the receptor is drawn by "Fallback Over Receptor.lua"; this one shows in noteskin previews
+local function hide(self)
+	local parent = self:GetParent()
+	if parent and parent:GetName() == "ReceptorArrow" then
+		self:visible(false)
+	end
+end
+
+return Def.ActorFrame {
+	ReverseOnCommand = hide,
+	ReverseOffCommand = hide,
+	PressCommand = function(self) MESSAGEMAN:Broadcast("OsuPress" .. sButton) end,
+	LiftCommand = function(self) MESSAGEMAN:Broadcast("OsuLift" .. sButton) end,
+	Def.Sprite {
+		Texture = NOTESKIN:GetPath(sButton, "Go Receptor")
 	}
 }
 `;
@@ -190,12 +221,16 @@ function etternaEnd(img) {
     const px = srcPixels(img.canvas);
     const limit = etternaEndLimit(img), straight = limit * W * 4;
     const clear = img.ab.top;
+    const diff = y => {
+        let sum = 0;
+        for (let i = 0; i < W * 4; i++) sum += Math.abs(px[y * W * 4 + i] - px[straight + i]);
+        return sum / (W * 4);
+    };
     let rows = clear;
-    for (let y = clear; y < limit; y++) {
-        let diff = 0;
-        for (let i = 0; i < W * 4; i++) diff += Math.abs(px[y * W * 4 + i] - px[straight + i]);
-        if (diff > 6 * W * 4) rows = y + 1;
-    }
+    for (let y = clear; y < limit; y++) if (diff(y) > 6) rows = y + 1;
+    // The last rows of a round end hardly differ, but cutting them off leaves a notch. No further than a
+    // quarter of the width: a textured body never matches.
+    if (rows > clear) for (const stop = Math.min(limit, rows + (W >> 2)); rows < stop && diff(rows) > 0.25;) rows++;
     return { clear, rows };
 }
 
@@ -294,6 +329,11 @@ async function etternaSkin(sk, keys, opts = {}) {
     const anyNote = lanes.find(l => l.note)?.note;
     if (!anyNote) throw new Error(`No ${keys}K note images were found in the skin folder, so there is nothing to convert (osu! would show its default notes).`);
     const anyBody = lanes.find(l => l.body)?.body;
+    // osu! lines notes up by their bottom edge, Etterna by their center. One center for all lanes (the middle
+    // one's) keeps the edges in line when some arrows are taller than others. In skin.ini units.
+    const units = img => img.H / img.W * scaleWidth;
+    const noteUnits = lanes.map(l => units(l.note || anyNote)).sort((a, b) => a - b)[keys >> 1];
+    const over = v.keysundernotes !== '1';
 
     const out = lanes.map(l => {
         const name = l.button;
@@ -309,8 +349,8 @@ async function etternaSkin(sk, keys, opts = {}) {
 
         const flags = part => v[`noteflipwhenupsidedown${l.col}${part}`] ?? v.noteflipwhenupsidedown;
         const px = ETTERNA_W / widths[l.col]; // px per skin.ini unit
-        const tall = img => img.H / img.W * scaleWidth * px;
-        const noteH = tall(note);
+        const tall = img => units(img) * px;
+        const noteH = noteUnits * px;
         // Notes are hit with their bottom edge on HitPosition (top edge in upscroll), heads and tails too
         const place = (img, flip) => etternaPlace(img, up ? -noteH / 2 : noteH / 2 - tall(img), tall(img), flip);
         // osu! shows the tail mirrored in downscroll; the body is mirrored for Etterna's head-to-tail texture
@@ -344,11 +384,6 @@ async function etternaSkin(sk, keys, opts = {}) {
         let receptor, pressed;
         if (l.receptor) {
             receptor = key(l.receptor);
-            const h = l.receptor.H / (l.receptor.tier === '2x' ? M2X : M1X);
-            const above = l.receptor.ab ? (center - (480 - h) - l.receptor.ab.top * h / l.receptor.H) * px : 0;
-            if (above > 2 * ETTERNA_W && v.keysundernotes !== '1') {
-                say(name, 'the receptor image reaches far above the hit point: osu! draws it over the notes (a cover or hidden effect), Etterna behind them.');
-            }
             if (!l.receptor.ab) say(name, 'the receptor image is blank, so the lane shows no receptor (some skins draw it on the stage instead).');
             if (l.pressed) pressed = key(l.pressed);
             else {
@@ -389,9 +424,10 @@ async function etternaSkin(sk, keys, opts = {}) {
     }
     const files = [
         { path: `${dir}metrics.ini`, text: metrics },
-        { path: `${dir}NoteSkin.lua`, text: ETTERNA_LUA },
-        { path: `${dir}Fallback Receptor.lua`, text: ETTERNA_RECEPTOR_LUA }
+        { path: `${dir}NoteSkin.lua`, text: etternaLua(over) },
+        { path: `${dir}Fallback Receptor.lua`, text: over ? ETTERNA_UNDER_LUA : etternaReceptorLua('PressCommand', 'LiftCommand') }
     ];
+    if (over) files.push({ path: `${dir}Fallback Over Receptor.lua`, text: ETTERNA_OVER_LUA });
     for (const l of out) {
         for (const [element, part] of [['Tap Note', 'note'], ['Hold Head', 'head'], ['Hold Body', 'body'], ['Hold Tail', 'tail'], ['Hold Bottomcap', 'cap'],
             ['Go Receptor', 'receptor'], ['Pressed Receptor', 'pressed']]) {
@@ -407,7 +443,7 @@ async function etternaSkin(sk, keys, opts = {}) {
     if (up) notes.push('Hold bodies and tails are drawn for upscroll. Notes and receptors are not mirrored.');
     notes.push('Hit lighting, stage images, judgments and sounds are not carried over. Mines use Etterna\'s own.');
 
-    return { game: game.game, name, files, notes, lanes: out };
+    return { game: game.game, name, files, notes, lanes: out, over };
 }
 
 // The name is only in the paths, so changing it needs no new build

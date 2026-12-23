@@ -38,6 +38,7 @@ function span(c) {
     const rows = [...Array(c.height).keys()].filter(y => alpha(c, 64, y) > 128);
     return rows.length ? [rows[0] - c.height / 2, rows.at(-1) + 1 - c.height / 2] : null;
 }
+const tall = c => span(c)[1] - span(c)[0];
 
 // ---- Etterna's lookup: NoteSkinManager::GetPath over the fallback folders, with NoteSkin.lua's Redir ----
 
@@ -61,6 +62,7 @@ for (const k of ['Hold', 'Roll']) {
 
 function redir(button, element) {
     if (element === 'Receptor') return ['', 'Fallback Receptor'];
+    if (element === 'Explosion') return ['', 'Fallback Over Receptor'];
     element = element.replace(/ (Active|Inactive)$/, '').replace(/^Roll /, 'Hold ');
     return [button, element === 'Tap Lift' || element === 'Tap Fake' ? 'Tap Note' : element];
 }
@@ -83,7 +85,7 @@ for (const [keys, game] of [[4, 'dance'], [7, 'kb7']]) {
         const res = await convert(await skin(ini), keys);
         const buttons = plain(run('ETTERNA_GAMES')[keys].lanes);
         assert.strictEqual(res.game, game);
-        assert.strictEqual(res.files.length, 3 + keys * 7);
+        assert.strictEqual(res.files.length, 4 + keys * 7);
         assert.ok(res.files.every(f => f.path.startsWith(`NoteSkins/${game}/My_skin/`)));
         const ours = res.files.map(f => f.path.split('/').pop());
         const dirs = [ours, COMMON, DEFAULT, COMMON];
@@ -93,10 +95,11 @@ for (const [keys, game] of [[4, 'dance'], [7, 'kb7']]) {
                 const [b, e] = redir(button, element);
                 const found = getPath(dirs, b, e);
                 assert.ok(found, `${button} ${element}: nothing found`);
-                const fromCommon = element === 'Tap Mine' || element === 'Explosion' || element === 'HitMine Explosion';
+                const fromCommon = element === 'Tap Mine' || element === 'HitMine Explosion';
                 assert.strictEqual(found.dir === 0, !fromCommon, `${button} ${element}: ${found.file}`);
             }
-            // What our Receptor.lua loads
+            // What our receptor files load
+            assert.strictEqual(getPath(dirs, button, 'Explosion').dir, 1);
             for (const element of ['Go Receptor', 'Pressed Receptor']) {
                 assert.strictEqual(getPath(dirs, button, element).file, `${button} ${element} (doubleres).png`);
             }
@@ -105,10 +108,10 @@ for (const [keys, game] of [[4, 'dance'], [7, 'kb7']]) {
         for (const flip of ['FlipHeadAndTail', 'FlipHoldBody']) assert.match(file(res, 'metrics.ini').text, new RegExp(`\\n${flip}WhenReverse=1\\n`));
         // The Lua that redir() above stands for
         const lua = file(res, 'NoteSkin.lua').text;
-        for (const line of ['return "", "Fallback Receptor"', 'sElement:gsub(" Active$", ""):gsub(" Inactive$", "")', 'sElement:gsub("^Roll ", "Hold ")', 'return sButton, sElement']) {
+        for (const line of ['return "", "Fallback Receptor"', 'return "", "Fallback Over Receptor"', 'sElement:gsub(" Active$", ""):gsub(" Inactive$", "")', 'sElement:gsub("^Roll ", "Hold ")', 'return sButton, sElement']) {
             assert.ok(lua.includes(line), line);
         }
-        assert.match(file(res, 'Fallback Receptor.lua').text, /"Pressed Receptor"\),\s+InitCommand = function\(self\) self:visible\(false\) end/);
+        assert.match(file(res, 'Fallback Over Receptor.lua').text, /"Pressed Receptor"\),\s+InitCommand = function\(self\) self:visible\(false\) end/);
         for (const name of BLANK) assert.ok(!ours.some(f => f.includes(name)));
         assert.strictEqual(res.lanes.length, keys);
         assert.strictEqual(res.lanes[0].button, buttons[0]);
@@ -136,9 +139,10 @@ test('@2x is preferred, and an "@2x" written in skin.ini is ignored', async () =
         'big.png': await png(128, 128), 'big@2x.png': await png(256, 64), 'key@2x.png': await png(200, 320, 0, 0, 200, 32)
     });
     const res = await convert(files);
-    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
-    // Same size on screen as the 1x key; the note is now 16 units tall, so its center is at 392
-    assert.deepStrictEqual(span(image(res, 'Left Go Receptor')), [-24, -4]);
+    // 16 units tall, with its bottom edge where the other lanes' 32 unit notes have theirs
+    assert.deepStrictEqual(span(image(res, 'Left Tap Note')), [0, 32]);
+    // Same size on screen as the 1x key
+    assert.deepStrictEqual(span(image(res, 'Left Go Receptor')), [-8, 12]);
 });
 
 test('missing head and tail fall back to the note', async () => {
@@ -170,7 +174,7 @@ test('animated images use their first frame', async () => {
     const res = await convert(await skin(INI4 + 'NoteImage0: anim\n', {
         'anim-0.png': await png(128, 32), 'anim-1.png': await png(128, 128), 'anim.png': await png(128, 96)
     }));
-    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
+    assert.strictEqual(tall(image(res, 'Left Tap Note')), 32);
     assert.ok(res.notes.includes('Left: animated images: only the first frame is used.'));
 });
 
@@ -192,7 +196,7 @@ test('a key listed twice: the last value wins', async () => {
         'a.png': await png(128, 128), 'b.png': await png(128, 32)
     }));
     // The last ColumnWidth (128) is also the note height scale: 32/128 × 128 units at 1 px per unit
-    assert.strictEqual(image(res, 'Left Tap Note').height, 32);
+    assert.strictEqual(tall(image(res, 'Left Tap Note')), 32);
 });
 
 test('a long body gives a tile whose ends meet', async () => {
@@ -314,20 +318,58 @@ test('a stretched body is one image that Etterna stretches too', async () => {
     assert.ok(!(await convert({ ...files, 'skin.ini': INI4 })).lanes[0].stretched);
 });
 
-test('a receptor that covers the notes in osu! is reported', async () => {
-    const res = await convert(await skin(INI4, { 'mania-key1.png': await png(64, 768) }));
-    assert.ok(res.notes.some(n => n.includes('draws it over the notes')));
+test('receptors are drawn over the notes, unless the skin sets KeysUnderNotes', async () => {
+    const lua = (res, name) => file(res, name)?.text;
+    const over = await convert(await skin(INI4));
+    // The game tells only the normal receptor about key presses
+    assert.match(lua(over, 'Fallback Receptor.lua'), /PressCommand = function\(self\) MESSAGEMAN:Broadcast\("OsuPress" \.\. sButton\)/);
+    assert.match(lua(over, 'Fallback Over Receptor.lua'), /\["OsuPress" \.\. sButton \.\. "MessageCommand"\] = /);
+    assert.ok(over.over);
+    const under = await convert(await skin(INI4 + 'KeysUnderNotes: 1\n'));
+    assert.ok(!under.over && !lua(under, 'Fallback Over Receptor.lua') && !lua(under, 'NoteSkin.lua').includes('Over'));
+    assert.match(lua(under, 'Fallback Receptor.lua'), /"Pressed Receptor"\),\s+InitCommand = .*\s+PressCommand = /);
+});
+
+test('arrows of different heights keep their bottom edges in line, and each lane its own hold end', async () => {
+    // Outer lanes 144 px tall, inner lanes 112: as in a skin whose left / right arrows are a little taller
+    const files = await skin(INI4);
+    for (const s of ['', 'H']) Object.assign(files, { [`mania-note1${s}.png`]: await png(128, 144), [`mania-note2${s}.png`]: await png(128, 112) });
+    for (const upscroll of [false, true]) {
+        const res = await convert(files, 4, { name: 'x', upscroll });
+        const edges = ['Left', 'Down', 'Up', 'Right'].map(b => span(image(res, `${b} Hold Head`))[upscroll ? 0 : 1]);
+        assert.deepStrictEqual(edges, Array(4).fill(upscroll ? -72 : 72));
+        // A hold stops half a head from that edge: 16 px (8 units) nearer to it in the inner lanes
+        assert.deepStrictEqual(plain(res.lanes.map(l => l.tailOffset)), [0, -8, -8, 0].map(x => x || 0));
+    }
+});
+
+test('a rounded end is taken whole, down to where the sides are straight', async () => {
+    // A half circle 148 px wide on a body with a 4 px outline, like many percy skins
+    const W = 148, H = 2000, R = W / 2, clear = 85, c = run('document').createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const { data } = c.getContext('2d').getImageData(0, 0, W, H);
+    for (let y = clear; y < H; y++) for (let x = 0; x < W; x++) {
+        const dy = Math.max(0, clear + R - y - 0.5), d = R - Math.hypot(x + 0.5 - R, dy);
+        const i = (y * W + x) * 4;
+        data.fill(d < 4 ? 170 : 85, i, i + 3);
+        data[i + 3] = 255 * Math.min(1, Math.max(0, d + 0.5));
+    }
+    const img = { W, H, canvas: c, ab: { top: clear, bottom: H } };
+    const end = run('etternaEnd')(img);
+    assert.strictEqual(end.clear, clear);
+    assert.ok(end.rows >= clear + R - 10 && end.rows <= clear + R, `end at row ${end.rows}`);
 });
 
 test('swap23 gives Down and Up each other\'s osu! lane, in 4K only', async () => {
     const files = await skin(INI4 + 'NoteImage1: two\nNoteImage2: three\n', { 'two.png': await png(128, 32), 'three.png': await png(128, 96) });
-    assert.strictEqual(image(await convert(files), 'Down Tap Note').height, 32);
+    assert.strictEqual(tall(image(await convert(files), 'Down Tap Note')), 32);
     const res = await convert(files, 4, { name: 'x', swap23: true });
-    assert.strictEqual(image(res, 'Down Tap Note').height, 96);
-    assert.strictEqual(image(res, 'Up Tap Note').height, 32);
-    assert.strictEqual(image(res, 'Left Tap Note').height, 64);
+    assert.strictEqual(tall(image(res, 'Down Tap Note')), 96);
+    assert.strictEqual(tall(image(res, 'Up Tap Note')), 32);
+    assert.strictEqual(tall(image(res, 'Left Tap Note')), 64);
     const seven = await convert(await skin('[Mania]\nKeys: 7\nNoteImage1: two\n', { 'two.png': await png(128, 32) }), 7, { name: 'x', swap23: true });
-    assert.ok(image(seven, 'Key2 Tap Note').height < image(seven, 'Key3 Tap Note').height);
+    assert.ok(tall(image(seven, 'Key2 Tap Note')) < tall(image(seven, 'Key3 Tap Note')));
 });
 
 test('the folder name is safe for Windows and for Etterna\'s option strings', () => {

@@ -3412,13 +3412,16 @@
             const colsPx = widths.map(w => w * unit);
             const xs = lefts(f.lefts[0], colsPx);
             drawField(f, f.lefts[0], colsPx, 'osu!mania', '#a4a4b0');
-            sk.rec.cols.forEach((c, i) => {
-                const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
-                if (!e) return;
-                const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
-                ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
-            });
-            notes(xs, colsPx, colsPx.map((w, i) => Y(hp) - S.et.osu.lanes[i].noteH * w / 2), -1, i => S.et.osu.lanes[i]);
+            const layers = [ // receptors go over the notes, unless the skin sets KeysUnderNotes
+                () => notes(xs, colsPx, colsPx.map((w, i) => Y(hp) - S.et.osu.lanes[i].noteH * w / 2), -1, i => S.et.osu.lanes[i]),
+                () => sk.rec.cols.forEach((c, i) => {
+                    const e = c.files.up.find(x => x.tier === '2x') || c.files.up[0];
+                    if (!e) return;
+                    const h = e.H / (e.tier === '2x' ? M2X : M1X) * unit;
+                    ctx.drawImage(e.canvas, xs[i], Y(480) - h, colsPx[i], h);
+                })
+            ];
+            for (const draw of res.over ? layers : layers.reverse()) draw();
             drawHitLine(f, f.lefts[0], lane * n * unit, hp);
 
             // Etterna: receptors where osu!'s note lands, mirrored to the top for upscroll
@@ -3430,8 +3433,11 @@
             ctx.beginPath(); // tall receptor images (covers) stay inside the field
             ctx.rect(f.lefts[1], Y(f.top), lane * n * unit, Y(480) - Y(f.top));
             ctx.clip();
-            res.lanes.slice(0, n).forEach((art, i) => stamp(art.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]));
-            notes(ex, lanePx, Array(n).fill(Y(at)), S.et.down ? -1 : 1, i => res.lanes[i]);
+            const parts = [
+                () => notes(ex, lanePx, Array(n).fill(Y(at)), S.et.down ? -1 : 1, i => res.lanes[i]),
+                () => res.lanes.slice(0, n).forEach((art, i) => stamp(art.receptor, ex[i] + lanePx[i] / 2, Y(at), lanePx[i]))
+            ];
+            for (const draw of res.over ? parts : parts.reverse()) draw();
         }
 
         // =====================================================================

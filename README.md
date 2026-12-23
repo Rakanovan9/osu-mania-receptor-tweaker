@@ -49,6 +49,7 @@ Open a skin, go to **Etterna**, save the ZIP and extract it into Etterna's main 
 - **Normal LNs** end where osu!'s do: at the middle of where a note would be when you let go.
 - **Percy LNs** (a very tall body image with clear rows on top) keep their gap and their drawn end, so they look as short as in osu!.
 - **Stretched LNs** (`NoteBodyStyle: 0`) stay stretched.
+- **Receptors** are drawn over the notes, as in osu!, or under them if the skin sets `KeysUnderNotes: 1`.
 
 With notes falling down, Etterna shows only the head of a hold that is shorter than its gap and end.
 
