@@ -1,7 +1,7 @@
 {
   "name": "osu!mania Receptor Fixer",
   "short_name": "Receptor Fixer",
-  "description": "Restore, make and tweak osu!mania receptor PNGs for any ColumnWidth and HitPosition, at 1x and @2x.",
+  "description": "Tweak, make and extract osu!mania receptor PNGs for any ColumnWidth and HitPosition, at 1x and @2x.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

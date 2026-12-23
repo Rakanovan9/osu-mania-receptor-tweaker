@@ -39,7 +39,7 @@ test('bad stored values fall back to the defaults', () => {
 });
 
 for (const [suffix, M, size] of [['', 1.6, 112], ['@2x', 3.2, 224]]) {
-    test(`Use in Make hands over the restored ${suffix || '1x'} image`, async () => {
+    test(`Use in Make hands over the extracted ${suffix || '1x'} image`, async () => {
         // 70 / 432: a square receptor box with the HitPosition space below
         const h = size + Math.round(48 * M);
         const bytes = await fakeImage(size, h, 2, 2, size - 2, size - 2);
@@ -54,7 +54,7 @@ for (const [suffix, M, size] of [['', 1.6, 112], ['@2x', 3.2, 224]]) {
         assert.equal(run('S.mode'), 'make');
         const make = run('S.data.make');
         assert.deepEqual([make.src.width, make.src.height], [size, size]);
-        assert.equal(make.name, `k_restored_left${suffix}.png`);
+        assert.equal(make.name, `k_extracted_left${suffix}.png`);
         assert.equal(make.srcDir, 'left');
         assert.deepEqual([make.cw, make.hp, make.offset], [80, 400, 5]);
         assert.equal(run('compute().M'), M);

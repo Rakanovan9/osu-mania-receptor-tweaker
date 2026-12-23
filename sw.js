@@ -1,10 +1,11 @@
 // Offline cache for the installed app. Bump CACHE when shipping changes to force a refresh.
-const CACHE = 'receptor-fixer-v23';
+const CACHE = 'receptor-fixer-v24';
 const CORE = [
     './',
     './index.html',
     './manifest.webmanifest',
     './etterna.js',
+    './skins.js',
     './icons/icon.svg',
     './icons/icon-192.png',
     './icons/icon-512.png',

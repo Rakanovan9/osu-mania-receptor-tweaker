@@ -4,13 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>osu!mania Receptor Fixer</title>
-    <meta name="description" content="Restore, make and tweak osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
+    <meta name="description" content="Tweak, make and extract osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
     <meta name="theme-color" content="#242429">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <script src="vendor/jszip.min.js" defer></script>
     <script src="etterna.js" defer></script>
+    <script src="skins.js" defer></script>
     <style>
         :root {
             color-scheme: dark;
@@ -356,8 +357,8 @@
         <div class="tabs" id="tabs" role="tablist" aria-label="Tool">
             <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')" title="Move a receptor to new skin.ini values, for example HitPosition 467 → 432">Tweak</button>
             <button class="tab" role="tab" id="tab-make" onclick="setMode('make')" title="Turn a square image into a receptor for your ColumnWidth and HitPosition">Make</button>
-            <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')" title="Turn a skin's receptor back into a square image">Restore</button>
-            <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">Etterna</button>
+            <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')" title="Turn a skin's receptor back into a square image">Extract</button>
+            <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">To Etterna</button>
         </div>
         <div class="skinctl">
             <span id="skinName" role="status"></span>
@@ -382,7 +383,7 @@
                 <p>Pick what you need, or drop a PNG anywhere on this page.</p>
                 <button class="pick" onclick="startTool('convert')"><b>Tweak</b><span>Move a receptor to new skin.ini values, for example HitPosition 467 to 432.</span></button>
                 <button class="pick" onclick="startTool('make')"><b>Make</b><span>Turn a square image into a receptor, or a full arrow set.</span></button>
-                <button class="pick" onclick="startTool('restore')"><b>Restore</b><span>Turn a skin's receptor back into a square image you can edit.</span></button>
+                <button class="pick" onclick="startTool('restore')"><b>Extract</b><span>Turn a skin's receptor back into a square image you can edit.</span></button>
             </div>
         </div>
     </main>
@@ -725,7 +726,7 @@
             mode: 'convert',
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
-            // Etterna tab settings, and the noteskin built from them (id: the latest build)
+            // To Etterna tab settings, and the noteskin built from them (id: the latest build)
             et: { down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
@@ -995,7 +996,7 @@
 
         // Everything needed to preview and export the current tool's result.
         function compute(d = cur(), mode = S.mode) {
-            if (!d?.src) return null; // the Etterna tab has no image of its own
+            if (!d?.src) return null; // the To Etterna tab has no image of its own
             const W = d.src.width;
             const H = d.src.height;
             const r = { mode, W, H, d };
@@ -1092,7 +1093,7 @@
                 o.viaBase = o.turns > 0 || columns.length > 1;
                 if (mode === 'restore') {
                     o.h = r.fitted ? w : Math.max(1, Math.round(r.cropH * w / r.box.boxH));
-                    o.name = `${base}_restored${col.tag}${suffix}.png`;
+                    o.name = `${base}_extracted${col.tag}${suffix}.png`;
                     o.region = { sy: r.yStart, sh: r.cropH, dh: o.h, baseH, shiftX: r.shiftX };
                 } else {
                     // Skin PNG: graphic is ColumnWidth × M tall (the game only scales width), spacer below it
@@ -2152,7 +2153,7 @@
                 showToast('Not an image. Use PNG, WebP or JPEG.');
                 return;
             }
-            if (S.mode === 'etterna') setMode('convert'); // the Etterna tab takes no image
+            if (S.mode === 'etterna') setMode('convert'); // the To Etterna tab takes no image
             const mode = S.mode;
             let c;
             try {
@@ -2182,7 +2183,7 @@
             Object.assign(d, { src: c, name, ab: scanAlphaBounds(c), scale: 'auto', crop: 'strict', preview: null, names: {}, fromSkin: null, iniCW: null });
         }
 
-        // Restore's result, at the image's own resolution, becomes Make's image
+        // Extract's result, at the image's own resolution, becomes Make's image
         function useInMake() {
             const r = compute();
             if (!r) return;
@@ -2780,7 +2781,7 @@
             // Sets follow the skin's key count; Make targets the skin's values
             Object.values(S.data).forEach(d => { if (d.setDirs.length !== keys) d.setDirs = defaultDirs(keys); });
             Object.assign(S.data.make, { cw: sk.rec.widths[0], hp: sk.rec.hp });
-            // Restore and Tweak start on the first receptor of the key mode
+            // Extract and Tweak start on the first receptor of the key mode
             if (sk.list.length) ['restore', 'convert'].forEach(m => useSkinFile(m, sk.list[0]));
             syncInputs();
             update();
@@ -2945,6 +2946,31 @@
             return { dir, n: saved.length };
         }
 
+        async function rereadSkin(sk) {
+            const bytes = await sk.fs.read('skin.ini');
+            if (!bytes) throw new Error('skin.ini is missing');
+            sk.ini = new SkinIni(bytes);
+            sk.cache = new Map();
+            await loadSkinKeys(sk.keys);
+        }
+
+        // Reads the open skin again, for files changed outside the app
+        async function reloadSkin() {
+            const sk = S.skin;
+            if (!sk || sk.busy) return;
+            sk.busy = true;
+            update();
+            try {
+                await rereadSkin(sk);
+                showToast('Skin reloaded.');
+            } catch (e) {
+                sk.msg = { level: 'err', text: `Could not read the skin again: ${e && e.message ? e.message : e}` };
+            } finally {
+                sk.busy = false;
+                update();
+            }
+        }
+
         // Runs a write into the skin with a busy flag, then rereads the skin so the page shows the result.
         async function writeSkin(job, done = 'Saved into the skin.') {
             const sk = S.skin;
@@ -2953,10 +2979,7 @@
             update();
             try {
                 const text = await job(sk);
-                sk.ini = new SkinIni(await sk.fs.read('skin.ini'));
-                sk.cache = new Map(); // images were rewritten
-                sk.pending = null;
-                await loadSkinKeys(sk.keys);
+                await rereadSkin(sk);
                 sk.msg = { level: 'ok', text };
                 showToast(done);
             } catch (e) {
@@ -3234,13 +3257,13 @@
 
             if (!toSkin) {
                 const n = r ? r.outputs.length + (S.cover.on && S.mode !== 'restore' ? 2 : 0) : 0;
-                const what = !r ? '' : (S.mode === 'restore' ? 'the restored image' : d.rotMode === 'set' ? `${d.setDirs.length} arrows` : 'the receptor') +
+                const what = !r ? '' : (S.mode === 'restore' ? 'the extracted image' : d.rotMode === 'set' ? `${d.setDirs.length} arrows` : 'the receptor') +
                     ' at 1x and @2x' + (S.cover.on && S.mode !== 'restore' ? ', with the lane cover' : '');
                 if (r) barSay(`Save ${n} files: ${what}`, `${r.outputs[0].name}${n > 1 ? ` and ${n - 1} more` : ''}`);
                 else barSay('Nothing to save yet.', 'Load an image first.');
                 const off = r ? '' : ' disabled';
                 setHtml($('barActions'), undo +
-                    (S.mode === 'restore' ? button('Use in Make', 'useInMake()', `${off} title="Send the restored image to the Make tab, without saving it first"`)
+                    (S.mode === 'restore' ? button('Use in Make', 'useInMake()', `${off} title="Send the extracted image to the Make tab, without saving it first"`)
                         : button('Rename', 'renameFiles()', off)) +
                     primary('Save ZIP', 'saveAll()', off));
                 return;
@@ -3278,7 +3301,7 @@
         }
 
         // =====================================================================
-        // Etterna tab: the conversion itself is in etterna.js
+        // To Etterna tab: the conversion itself is in etterna.js
         // =====================================================================
 
         const etName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
