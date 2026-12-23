@@ -11,6 +11,8 @@ import winreg
 
 import webview
 
+import etterna
+
 APP_TITLE = "osu!mania Receptor Fixer"
 SKINS_DIR = os.path.expandvars(r"%LOCALAPPDATA%\osu!\Skins")
 BACKUP_DIR = "_receptor backup"
@@ -26,6 +28,26 @@ def web_root():
 
 def _settings_file():
     return os.path.join(os.environ.get("APPDATA", ""), "Receptor Fixer", "settings.json")
+
+
+def _load_settings():
+    try:
+        with open(_settings_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_setting(key, value):
+    data = {**_load_settings(), key: value}
+    try:
+        path = _settings_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except OSError:
+        pass  # still used until the app closes
 
 
 def _registry_commands():
@@ -57,19 +79,25 @@ def _list_skins(folder):
     return sorted(skins, key=lambda s: s["time"], reverse=True)
 
 
-def _current_skin(folder, names):
-    """The skin osu! uses, from its .cfg. That file also holds the login: keep nothing but the Skin line."""
+def _cfg_values(folder, names):
+    """{name: value} of those lines of osu!'s .cfg. That file also holds the login: nothing else is kept."""
     cfg = os.path.join(os.path.dirname(folder), f"osu!.{os.environ.get('USERNAME', '')}.cfg")
+    values = {}
     try:
         with open(cfg, encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 key, _, value = line.partition("=")
-                if key.strip() == "Skin":
-                    value = value.strip().casefold()
-                    return next((n for n in names if n.casefold() == value), None)
+                if key.strip() in names:
+                    values.setdefault(key.strip(), value.strip())
     except OSError:
         pass
-    return None
+    return values
+
+
+def _current_skin(folder, names):
+    """The skin osu! uses, from its .cfg."""
+    value = _cfg_values(folder, {"Skin"}).get("Skin", "").casefold()
+    return next((n for n in names if n.casefold() == value), None)
 
 
 def _ask_folder(start):
@@ -83,11 +111,9 @@ class Api:
     def __init__(self):
         self._skins = {}  # id -> skin folder the page opened; each call names its own, so a write cannot reach another
         self._lock = threading.Lock()
-        try:
-            with open(_settings_file(), encoding="utf-8") as f:
-                self._choice = str(json.load(f)["skins_folder"])
-        except (OSError, ValueError, KeyError, TypeError):
-            self._choice = None
+        saved = _load_settings()
+        self._choice = str(saved["skins_folder"]) if "skins_folder" in saved else None
+        self._etterna = str(saved["etterna_folder"]) if "etterna_folder" in saved else None
 
     def _skins_folder(self):
         """(folder, its skins) from the saved choice, the registry or the default place; else (None, [])."""
@@ -123,13 +149,7 @@ class Api:
             if not _list_skins(folder):
                 return False
         self._choice = folder
-        try:
-            path = _settings_file()
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"skins_folder": folder}, f)
-        except OSError:
-            pass  # still used until the app closes
+        _save_setting("skins_folder", folder)
         return self.skins_info()
 
     def pick_skin(self):
@@ -158,11 +178,7 @@ class Api:
         root = self._skins.get(skin)
         if not root:
             raise ValueError("no skin folder open")
-        # Compared as text first: realpath on a "\\server\share" named by a skin.ini would contact that server
-        path = os.path.normpath(os.path.join(root, rel))
-        if os.path.commonpath([path, root]) != root or os.path.commonpath([os.path.realpath(path), root]) != root:
-            raise ValueError("path outside the skin folder")
-        return path
+        return etterna.inside(root, rel)
 
     def read_file(self, skin, rel):
         """The file's bytes as base64, or None if the skin has no such file (skin.ini can name one outside it)."""
@@ -233,6 +249,44 @@ class Api:
         except (ValueError, OSError):
             return False
         return True
+
+    def osu_settings(self):
+        """The few lines of osu!'s .cfg that have an Etterna counterpart, as strings."""
+        folder = self._skins_folder()[0]
+        return _cfg_values(folder, {
+            "ManiaSpeed", "Width", "Height", "WidthFullscreen", "HeightFullscreen", "Fullscreen",
+            "ManiaLayouts4K", "ManiaLayoutSelected4K", "ManiaLayouts7K", "ManiaLayoutSelected7K"}) if folder else {}
+
+    def etterna_info(self):
+        return etterna.info(etterna.find(self._etterna))
+
+    def choose_etterna_folder(self):
+        """Returns etterna_info(), None if cancelled, or False if that folder is not Etterna's."""
+        picked = _ask_folder(etterna.find(self._etterna))
+        if not picked:
+            return None
+        folder = etterna.valid_folder(picked)
+        if not folder:
+            return False
+        self._etterna = folder
+        _save_setting("etterna_folder", folder)
+        return self.etterna_info()
+
+    def etterna_read(self, rel):
+        root = etterna.find(self._etterna)
+        return etterna.read(root, rel) if root else None
+
+    def etterna_list(self, rel):
+        root = etterna.find(self._etterna)
+        return etterna.listing(root, rel) if root else {"dirs": [], "files": []}
+
+    def etterna_install(self, files, settings):
+        with self._lock:
+            return etterna.install(etterna.find(self._etterna), files, settings)
+
+    def etterna_undo(self):
+        with self._lock:
+            return etterna.undo(etterna.find(self._etterna))
 
     def save_file(self, name, data_b64):
         """Shows a Save dialog and writes the file. Returns the path, or None if cancelled."""
