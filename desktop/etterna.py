@@ -352,8 +352,9 @@ def _current(edit, profile, keys):
         take("Judgment", judgment)
 
     def key(lane):
-        first = (edit.get(("key", game, f"1_{lane}")) or "").split(":")[0]
-        return first[4:] if first.startswith("Key_") and first[4:] in KEYS else None
+        # Etterna's own defaults sit in the last slot, behind empty ones
+        slots = filter(None, (edit.get(("key", game, f"1_{lane}")) or "").split(":"))
+        return next((s[4:] for s in slots if s.startswith("Key_") and s[4:] in KEYS), None)
 
     take("Keys", lambda: [key(lane) for lane in lanes])
     return values

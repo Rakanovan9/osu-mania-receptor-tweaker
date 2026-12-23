@@ -290,7 +290,7 @@ with tempfile.TemporaryDirectory() as root:
         "keyCount": 4, "DisplayWidth": 1024, "DisplayHeight": 768, "DisplayAspectRatio": 1.333333,
         "ReceptorSize": 100, "ComboLabel": True, "NoteFieldX": 0, "NoteFieldY": 0, "JudgmentX": 0, "JudgmentY": -40,
         "ComboX": 30, "ComboY": -12.5, "NoteFieldSpacing": 0, "ComboZoom": 0.6, "Reverse": False, "CMod": 800,
-        "NoteSkin": "default", "Keys": [None, None, None, None]}
+        "NoteSkin": "default", "Keys": ["z", "x", "comma", "period"]}
     assert info["values"]["7"]["Keys"] == [None] * 7 and "CMod" not in info["values"]["7"]
 
     # reading: only noteskins and judgements
