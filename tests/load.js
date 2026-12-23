@@ -72,7 +72,7 @@ function loadPage(storage = {}) {
     ctx.window = ctx;
     ctx.addEventListener = () => {};
     vm.runInContext(script, ctx);
-    for (const file of ['etterna.js', 'game-settings.js', 'skins.js', 'judgements.js']) {
+    for (const file of ['etterna.js', 'from-etterna.js', 'game-settings.js', 'judgements.js', 'skins.js']) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), ctx);
     }
     ctx.readImage = async blob => {
