@@ -1819,7 +1819,8 @@
             if (S.mode === 'restore') return;
             if (!r) {
                 const g = prepCanvas($('cvGame'));
-                emptyText(g.ctx, g.W, g.H, 'No image loaded');
+                const none = S.mode === 'convert' && S.skin?.rec && !S.skin.list.length;
+                emptyText(g.ctx, g.W, g.H, none ? `This skin has no ${S.skin.keys}K receptors` : 'No image loaded');
                 return;
             }
             const groups = [];
@@ -1996,8 +1997,9 @@
             show('panel', true);
             if (!d) { renderEtterna(); return; }
 
-            // Until a new ColumnWidth is typed, Tweak keeps the one the images were made for
-            if (S.mode === 'convert' && !d.ncwTyped && d.src) {
+            // Until a new ColumnWidth is typed, Tweak keeps the one the images were made for. With several key
+            // modes ticked it stays put, so looking at another one does not change the width all of them get.
+            if (S.mode === 'convert' && !d.ncwTyped && d.src && !(S.skin?.targets.size > 1)) {
                 d.ncw = usedValues(d).cw;
                 $('inNCW').value = d.ncw;
             }
@@ -2991,8 +2993,18 @@
         }
 
         // Reads every receptor file of a key mode (unpressed and pressed, 1x and @2x).
-        async function loadSkinKeys(keys) {
+        async function loadSkinKeys(keys, keepMake = false) {
             const sk = S.skin;
+            // What was entered for the key mode being left: it may still be saved, and comes back with it
+            const shown = sk.rec?.cols.length;
+            sk.kept ||= new Map();
+            if (shown && shown !== keys) {
+                const { fromSkin, cw, iniCW, hp, guessPick } = S.data.convert;
+                const entered = fromSkin && (cw !== iniCW || hp !== sk.rec.hp || guessPick);
+                const { setDirs } = S.data.make;
+                sk.kept.set(shown, { old: entered ? { cw, hp, guessPick } : null, dirs: setDirs.length === shown ? setDirs : defaultDirs(shown) });
+            }
+            const kept = sk.kept.get(keys);
             sk.keys = keys;
             sk.pending = null;
             sk.plan = null;
@@ -3006,9 +3018,14 @@
             sk.otherOf = new Map(sk.list.map(e => [e, modesUsing(e, [keys])]));
             // Sets follow the skin's key count; Make targets the skin's values
             Object.values(S.data).forEach(d => { if (d.setDirs.length !== keys) d.setDirs = defaultDirs(keys); });
-            Object.assign(S.data.make, { cw: sk.rec.widths[0], hp: sk.rec.hp });
-            // Extract and Tweak start on the first receptor of the key mode
-            if (sk.list.length) ['restore', 'convert'].forEach(m => useSkinFile(m, sk.list[0]));
+            if (kept) S.data.make.setDirs = kept.dirs;
+            if (!keepMake) Object.assign(S.data.make, { cw: sk.rec.widths[0], hp: sk.rec.hp });
+            // Extract and Tweak start on the first receptor of the key mode, and never keep one of another key mode
+            ['restore', 'convert'].forEach(m => {
+                if (sk.list.length) useSkinFile(m, sk.list[0]);
+                else if (S.data[m].fromSkin) Object.assign(S.data[m], { src: null, name: '', ab: null, fromSkin: null, preview: null, guess: null, guessPick: null, setImgs: [] });
+            });
+            if (sk.list.length && kept?.old) Object.assign(S.data.convert, kept.old);
             syncInputs();
             update();
         }
@@ -3046,11 +3063,14 @@
             loadSkinKeys(keys).then(keepFocus);
         }
 
+        // The preview follows: a ticked key mode is shown, and when it is unticked, one that still is ticked
         function toggleTarget(keys, on) {
             const sk = S.skin;
             if (on) sk.targets.add(keys);
             else sk.targets.delete(keys);
             sk.pending = null;
+            const next = on ? keys : keys === sk.keys ? Math.min(...sk.targets) : sk.keys;
+            if (next !== sk.keys && Number.isFinite(next)) return loadSkinKeys(next, true).then(keepFocus);
             update();
         }
 
@@ -3061,12 +3081,15 @@
             if (!m.list.length) return null;
             if (m.keys === sk.keys && d.fromSkin) return usedValues(d);
             const e = m.list[0];
+            const width = m.rec.widths[m.colOf.get(e)];
+            const old = sk.kept?.get(m.keys)?.old;
             const tmp = {
-                src: e.canvas, name: e.name, ab: e.ab, cw: m.rec.widths[m.colOf.get(e)], hp: m.rec.hp,
+                src: e.canvas, name: e.name, ab: e.ab, cw: width, iniCW: width, hp: m.rec.hp, ...old,
                 source: d.source || 'auto', scale: 'auto', guessPick: null,
                 setImgs: m.list.slice(1).map(x => ({ name: x.name, W: x.W, H: x.H, ab: x.ab }))
             };
             estimate(tmp);
+            if (old) tmp.guessPick = old.guessPick;
             return usedValues(tmp);
         }
 
@@ -3180,6 +3203,7 @@
             if (!bytes) throw new Error('skin.ini is missing');
             sk.ini = new SkinIni(bytes);
             sk.cache = new Map();
+            sk.kept?.forEach(k => { k.old = null; }); // entered for the files as they were
             sk.times = times;
             sk.stale = false;
             await loadSkinKeys(sk.keys);
@@ -3311,7 +3335,7 @@
                 const covers = [];
                 for (const m of plan.modes) {
                     // A set gets one arrow per key: the chosen directions when the key counts match, else the defaults
-                    const dirs = !set ? d.setDirs : d.setDirs.length === m.keys ? d.setDirs : defaultDirs(m.keys);
+                    const dirs = !set || d.setDirs.length === m.keys ? d.setDirs : sk.kept?.get(m.keys)?.dirs || defaultDirs(m.keys);
                     const r = compute({ ...d, setDirs: dirs }, 'make');
                     r.outputs.forEach(o => { if (!files.has(o.name)) files.set(o.name, o); });
                     let span = ini.maniaOrAdd(m.keys);
@@ -3525,7 +3549,7 @@
         // What centering would write for the key mode on screen, with the widths it will have
         function renderCenter(d) {
             const sk = S.skin;
-            if (!sk || !sk.rec) return;
+            if (!sk?.rec || sk.rec.cols.length !== sk.keys) return; // or the next key mode is still being read
             const newCW = S.mode === 'convert' ? d.ncw : S.mode === 'make' ? d.cw : null;
             const shownV = sk.rec.hasSection ? sk.ini.values(sk.ini.mania(sk.keys)) : {};
             const previewV = newCW != null && S.skinIni ? { ...shownV, columnwidth: Array(sk.keys).fill(newCW).join(',') } : shownV;
@@ -3555,7 +3579,7 @@
                     lines.map(escapeHtml).join('<br>') + '<br>' + sharedNote + centerNote + (ignored && `<br><b>${ignored}</b><br>`) + ' ' + backupNote;
             }
             const set = d.rotMode === 'set';
-            const mismatch = set ? targets.filter(k => k !== d.setDirs.length) : [];
+            const mismatch = set ? targets.filter(k => k !== d.setDirs.length && !sk.kept?.has(k)) : [];
             return `<b>Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modeNames(targets)}?</b>` +
                 (mismatch.length ? ` ${modeNames(mismatch)} ${mismatch.length > 1 ? 'have' : 'has'} a different key count than the set, so ${mismatch.length > 1 ? 'they get' : 'it gets'} the default directions.` : '') +
                 centerNote + ' ' + backupNote;
@@ -3645,7 +3669,7 @@
             if (!targets.length) barSay('Pick at least one key mode under “Apply to”.');
             else if (noFiles) barSay(`No receptor files found in ${modes}.`, 'Pick another key mode.');
             else if (S.mode === 'convert') {
-                barSay(onScreen ? `Tweak ${sk.list.length} files in ${modes}${r && d.fromSkin ? ` from ${oldValuesText(r)}` : ''} to ${newVals}`
+                barSay(onScreen ? `Tweak ${plural(sk.list.length, 'file')} in ${modes}${r && d.fromSkin ? ` from ${oldValuesText(r)}` : ''} to ${newVals}`
                     : `Tweak the receptors of ${modes} to ${newVals}`, sub);
             } else if (r) {
                 barSay(`Save ${set ? 'the arrow set' : 'this image'} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modes}` +

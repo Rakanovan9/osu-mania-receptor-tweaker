@@ -194,10 +194,43 @@ test('a loose image\'s old values are not claimed for the whole skin', async () 
     assert.match(html(run, 'barText'), /Tweak 2 files in 4K to 80 \/ 400/);
 });
 
+test('ticking a key mode under Apply to shows it, and what was entered stays', async () => {
+    const { run } = await setup(mania(4, 'k') + mania(7, 'k').replace('ColumnWidth: 70', 'ColumnWidth: 30'));
+    const now = () => run('JSON.stringify([S.skin.keys, [...S.skin.targets], S.data.convert.ncw])');
+    run('Object.assign(S.data.convert, { hp: 440, source: "ini", ncwTyped: false }); Object.assign(S.data.make, { cw: 75, hp: 455, setDirs: ["up", "up", "up", "up"] }); update()');
+    const width = run('S.data.convert.ncw');
+
+    await run('toggleTarget(7, true)');
+    assert.equal(now(), JSON.stringify([7, [4, 7], width]), '7K on screen, and 4K keeps its width');
+    assert.equal(run('compute(S.data.convert, "convert").gameNow.length'), 7);
+    assert.deepEqual(JSON.parse(run('JSON.stringify([S.data.make.cw, S.data.make.hp, S.data.make.setDirs.length])')), [75, 455, 7]);
+    await run('askSkin')('convert');
+    assert.match(html(run, 'confirm'), /4K: \d+ files? from 70 \/ 440/, 'the old values entered for 4K still count');
+
+    await run('toggleTarget(7, false)');
+    assert.equal(now(), JSON.stringify([4, [4], width]), 'back to the one still ticked');
+    assert.equal(run('S.data.convert.hp'), 440);
+    assert.equal(run('S.data.make.setDirs.join()'), 'up,up,up,up');
+    await run('toggleTarget(4, false)');
+    assert.equal(run('S.skin.keys'), 4, 'nothing ticked: the picture stays');
+});
+
+test('ticking key modes faster than they are read ends on the last one', async () => {
+    const { run } = await setup(mania(4, 'k')); // 7K has no section
+    const first = run('toggleTarget(7, true)');
+    run('toggleTarget(5, true)');
+    run('toggleTarget(4, false)');
+    await first;
+    await run('loadSkinKeys')(5);
+    assert.deepEqual([run('S.skin.keys'), run('S.skin.rec.cols.length')], [5, 5]);
+    assert.equal(run('S.data.convert.src'), null, 'no 4K receptor stands in for a key mode without files');
+});
+
 test('a key mode without files is skipped, not "the same 0 files"', async () => {
     const { fs, run } = await setup(mania(4, 'k') + mania(7, 'gone'));
     await run('loadSkinKeys')(7); // Tweak still holds the 4K receptor
-    run('toggleTarget(4, true); toggleTarget(7, true)');
+    await run('toggleTarget(4, true)');
+    await run('toggleTarget(7, true)');
     await run('askSkin')('convert');
     assert.match(html(run, 'confirm'), /7K: no receptor files found, skipped/);
     await run('convertSkin')();

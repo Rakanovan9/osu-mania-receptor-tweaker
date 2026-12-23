@@ -45,9 +45,9 @@ test('the save bar says what will be saved', async () => {
     run('Object.assign(S.data.convert, { ncw: 80, nhp: 400, ncwTyped: true }); update()');
     const text = () => run("$('barText').innerHTML");
     assert.match(text(), /Tweak 2 files in 4K from 70 \/ 432 to 80 \/ 400/);
-    run('toggleTarget(7, true)');
+    await run('toggleTarget(7, true)');
     assert.match(text(), /Tweak the receptors of 4K, 7K to 80 \/ 400/);
-    run('toggleTarget(7, false)');
+    await run('toggleTarget(7, false)');
     await run('askSkin')('convert');
     assert.match(run("$('confirm').innerHTML"), /4K: 2 files from 70 \/ 432 \(skin\.ini\)/);
     await run('convertSkin')();
