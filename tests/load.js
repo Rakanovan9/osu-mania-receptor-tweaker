@@ -36,7 +36,7 @@ function element(tag) {
             add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
             toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); return on; }
         },
-        addEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, click() {}, focus() {},
+        addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, click() {}, focus() {},
         querySelector: () => null, querySelectorAll: () => [], contains: () => false, closest: () => null
     };
 }
