@@ -18,7 +18,8 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 - **Tweak:** move a receptor to new values, for example `HitPosition` 467 → 432.
 - **Make:** turn a square image into a receptor, or a full arrow set (1–10 keys).
 - **Extract:** turn a skin receptor back into a square image.
-- **To Etterna:** save an open 4K or 7K skin as an Etterna noteskin, long notes included (normal and percy).
+- **osu! → Etterna:** set up Etterna like an open 4K or 7K skin: notes, long notes, judgement images, position and size, scroll speed, screen size, keys. One click undoes it.
+- **Etterna → osu!:** save one of your Etterna noteskins as an osu! skin.
 - **Your skins, listed:** the app finds osu!'s Skins folder by itself, or you choose it once. Search, open, switch.
 - **Whole skins:** tweak all receptors of a skin at once, for any key mode (1K–10K).
 - **Backups:** every save is backed up. Undo it, or restore any older backup.
@@ -41,17 +42,25 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 
 <p align="center"><img src="screenshots/extract.png" alt="Extract tab" width="720"></p>
 
-### To Etterna
+### osu! → Etterna
 
-<p align="center"><img src="screenshots/etterna.png" alt="To Etterna tab" width="720"></p>
+<p align="center"><img src="screenshots/etterna.png" alt="Etterna tab, from osu! to Etterna" width="720"></p>
+
+### Etterna → osu!
+
+<p align="center"><img src="screenshots/from-etterna.png" alt="Etterna tab, from Etterna to osu!" width="720"></p>
 
 > [!NOTE]
 > When saving into a skin, the old files are backed up to `_receptor backup` inside the skin folder. To go back, open the skin menu and pick **Backups…**
 > After a save, reload the skin in osu! with Ctrl+Alt+Shift+S.
 
-## Etterna noteskins
+## Etterna
 
-Open a skin, go to **To Etterna**, save the ZIP and extract it into Etterna's main folder.
+Works with Etterna's default theme (Rebirth), for 4K and 7K. Hit lighting, stage images, the combo font and sounds are not converted.
+
+### osu! → Etterna
+
+Open a skin, go to **Etterna**, pick what to take along, close Etterna and press **Set up Etterna**. **Put the old settings back** undoes it; the added noteskin and judgement files stay. **Keys** is off until you turn it on. **Save as ZIP** only gives you the noteskin and judgement files, to extract into Etterna's main folder.
 
 - **Normal LNs** end where osu!'s do: at the middle of where a note would be when you let go.
 - **Percy LNs** (a very tall body image with clear rows on top) keep their gap and their drawn end, so they look as short as in osu!.
@@ -60,11 +69,17 @@ Open a skin, go to **To Etterna**, save the ZIP and extract it into Etterna's ma
 
 With notes falling down, Etterna shows only the head of a hold that is shorter than its gap and end.
 
+### Etterna → osu!
+
+Pick a noteskin and a note colour (osu! can't color notes by beat), then **Save osu! skin** and open the `.osk` file. Noteskins made of 3D models can't be converted. Scroll speed, screen size and keys are shown for you to set in osu! yourself.
+
 ## Run
 
 Download `Receptor Fixer.exe` from this repo's Releases and open it. No install needed. Windows 10 / 11 only.
 
-**Where skins are found:** the folder you chose, else the one next to the installed osu! (stable), else `%LOCALAPPDATA%\osu!\Skins`. osu!(lazer) has no skin folders. To see which skin is in use, the app looks up the `Skin` line in osu!'s settings file and keeps nothing else from it.
+**Where skins are found:** the folder you chose, else the one next to the installed osu! (stable), else `%LOCALAPPDATA%\osu!\Skins`. osu!(lazer) has no skin folders. From osu!'s settings file the app reads only the skin in use, the scroll speed, the screen size and the 4K / 7K keys. That file can hold your login, so nothing else is kept from it and it is never changed.
+
+**Where Etterna is found:** the folder you chose, else `Etterna` in `C:\Games`, `C:\` or Program Files. Of its settings files only the lines for what you picked are changed.
 
 Everything runs locally. Nothing is uploaded.
 
