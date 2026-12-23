@@ -125,19 +125,24 @@
         .tab { padding: 7px 16px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
         .tab:hover { color: var(--text); }
         .tab.active, .views button[aria-pressed="true"] { background: var(--line-quiet); color: var(--text); font-weight: 600; }
-        .skinctl { display: flex; align-items: center; gap: 16px; margin-left: auto; min-width: 0; }
-        #skinName { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+        .skinctl { display: flex; align-items: center; gap: 12px; margin-left: auto; min-width: 0; }
+        #skinName { font-weight: 600; color: var(--text); white-space: nowrap; }
+        .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        #skinPop { position: relative; }
+        #skinBtnName { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
         #selSkinKeys { padding: 7px 8px; background: var(--button); field-sizing: content; min-width: 72px; max-width: 200px; }
 
         /* Start screen */
         .start { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px; }
-        .start-inner { margin: auto; width: 100%; max-width: 960px; display: grid; grid-template-columns: minmax(0, 512fr) minmax(0, 408fr); gap: 40px; align-items: center; }
+        .start-inner { margin: auto; width: 100%; max-width: 960px; display: grid; grid-template-columns: minmax(0, 512fr) minmax(0, 408fr); gap: 40px; align-items: start; }
         .start h2 { font-size: 24px; margin-bottom: 8px; }
         .start .card { background: var(--panel); border-radius: var(--radius-large); padding: 32px; }
         .start img { display: block; width: 100%; height: auto; border-radius: var(--radius); background: var(--field); margin-bottom: 24px; }
         .start .card p { color: var(--muted); margin-bottom: 20px; }
         .start .note { color: var(--muted-quiet); font-size: 13px; margin-top: 24px; }
-        .start-pick { display: flex; flex-direction: column; gap: 12px; }
+        .start-pick { display: flex; flex-direction: column; gap: 12px; padding-top: 24px; }
+        /* No folder: the card starts with a picture, so the titles cannot line up */
+        .start-inner:has(#libMain.hidden) .start-pick { padding-top: 0; }
         .start-pick > p { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
         .pick {
             display: grid;
@@ -154,6 +159,48 @@
         .pick b { color: var(--text); font-size: 16px; font-weight: 600; }
         .pick span { grid-column: 1; color: var(--muted); }
         .pick::after { content: "›"; grid-column: 2; grid-row: 1 / span 2; color: var(--link); font-size: 22px; }
+
+        /* Skin library: the start screen's card and the top bar's menu */
+        .start .card:has(#libNone.hidden) { padding: 24px; }
+        #libMain { display: flex; flex-direction: column; gap: 8px; }
+        #libMain h2 { margin: 0; }
+        .start .card #libMain p { margin: 0; }
+        #libMain > .link { align-self: flex-start; padding: 8px 0; }
+        #libGrant { align-self: flex-start; }
+        #libFolder { display: flex; align-items: center; gap: 16px; min-height: 36px; }
+        /* A long path is cut at its start */
+        #libPath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--muted); }
+        #libFolder .link { white-space: nowrap; }
+        .actions { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+        .picker { display: flex; flex-direction: column; gap: 8px; }
+        .search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--input); color: var(--muted-quiet); }
+        .search:focus-within { border-color: var(--accent); }
+        .search svg { flex: none; }
+        .search input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; color: var(--text); outline: 0; }
+        .search input::placeholder { color: var(--muted-quiet); }
+        .skinlist { overflow-y: auto; scrollbar-gutter: stable; padding-right: 8px; }
+        .skinlist::-webkit-scrollbar { width: 4px; }
+        .skinlist::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+        #startPick .skinlist { height: clamp(132px, 100vh - 372px, 374px); margin-right: -12px; }
+        #menuPick .skinlist { max-height: clamp(88px, 100vh - 280px, 288px); }
+        .skinrow { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius); background: none; text-align: left; }
+        .skinrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .skinrow small { flex: none; font-size: 13px; color: var(--muted-quiet); }
+        .skinrow.inuse small { color: var(--link); font-weight: 600; }
+        .skinrow[aria-selected="true"] { background: var(--line-quiet); color: var(--text); font-weight: 600; }
+        .skinrow[aria-selected="true"]:not(.inuse) small { color: var(--muted); font-weight: 400; }
+        .nomatch { padding: 16px 12px 8px; }
+        .nomatch p { overflow-wrap: anywhere; }
+        .nomatch .link { padding: 8px 0; }
+        .start .card .nomatch p { color: var(--text-body); margin-bottom: 8px; }
+        .skinmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); }
+        .skinmenu .skinrow { padding-left: 36px; }
+        .skinrow[aria-current]::before { content: "✓"; position: absolute; left: 12px; font-weight: 600; }
+        .skinmenu .nomatch p { margin-bottom: 8px; }
+        #menuLooking { padding: 8px 12px 0 36px; color: var(--muted); }
+        .menuacts { display: flex; flex-direction: column; }
+        .picker:not(.hidden) ~ .menuacts { border-top: 1px solid var(--line-quiet); padding-top: 8px; }
+        .menuacts .link { text-align: left; padding: 8px 8px 8px 36px; }
 
         /* Working screen */
         .work { flex: 1; min-height: 0; display: flex; }
@@ -330,8 +377,8 @@
             .topbar { gap: 8px 16px; padding: 8px 16px; }
             .tabs { gap: 4px; }
             .tab { padding: 7px 10px; }
-            .skinctl { gap: 12px; }
-            #skinName { max-width: 120px; }
+            .skinctl { gap: 8px; }
+            #skinBtnName { max-width: 120px; }
             .panel { width: 288px; padding: 16px; }
             .stage { padding: 12px 16px; }
             .grid2 .viewport { height: 260px; }
@@ -361,9 +408,35 @@
             <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">To Etterna</button>
         </div>
         <div class="skinctl">
-            <span id="skinName" role="status"></span>
+            <span id="skinName" class="sr" role="status"></span>
+            <div id="skinPop">
+                <button class="btn" id="btnSkin" aria-haspopup="dialog" aria-expanded="false" onclick="toggleMenu()"><span id="skinBtnName">Open a skin</span> <span aria-hidden="true">▾</span></button>
+                <div class="skinmenu hidden" id="skinMenu" role="dialog" aria-label="Open a skin">
+                    <p id="menuLooking" class="hidden">Looking for your skins…</p>
+                    <div class="picker hidden" id="menuPick">
+                        <div class="search">
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.75"/><path d="M9.5 9.5 13 13"/></svg>
+                            <input type="text" id="menuSearch" role="combobox" aria-label="Search skins" aria-expanded="true" aria-autocomplete="list" aria-controls="menuList" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="skinlist">
+                            <div id="menuList" role="listbox" aria-label="Skins"></div>
+                            <div class="nomatch hidden" id="menuNone">
+                                <p id="menuNoneText" role="status"></p>
+                                <button class="link" id="menuClear">Clear search</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="menuacts">
+                        <button class="link hidden" id="menuGrant" onclick="closeMenu(true); grantSkins()">Open your skins</button>
+                        <button class="link hidden" id="menuChoose" onclick="closeMenu(true); chooseFolder()">Choose skins folder</button>
+                        <button class="link" id="menuOther" onclick="closeMenu(true); openSkin()">Open a skin from another place…</button>
+                        <button class="link" id="menuBackups" onclick="closeMenu(true); openBackups()">Backups…</button>
+                        <button class="link" id="menuCloseSkin" onclick="menuCloseSkin()">Close skin</button>
+                    </div>
+                </div>
+            </div>
             <select id="selSkinKeys" aria-label="Key mode" class="hidden"></select>
-            <button class="link" id="btnSkin" onclick="skinButton()">Open skin folder</button>
+            <button class="link hidden" id="btnReload" title="Read the skin's files again" onclick="reloadSkin()">Reload</button>
         </div>
     </header>
 
@@ -371,10 +444,38 @@
         <div class="start-inner">
             <div>
                 <div class="card">
-                    <img src="icons/example.png" width="448" height="204" alt="">
-                    <h2>Open a whole skin</h2>
-                    <p>Tweak every receptor to a new ColumnWidth and HitPosition, or turn the skin into an Etterna noteskin.</p>
-                    <button class="btn primary" onclick="openSkin()">Open skin folder</button>
+                    <div id="libNone" class="hidden">
+                        <img src="icons/example.png" width="448" height="204" alt="">
+                        <h2>Where are your osu! skins?</h2>
+                        <p id="libNoneText"></p>
+                        <div class="actions">
+                            <button class="btn primary" onclick="chooseFolder()">Choose skins folder</button>
+                            <button class="link" onclick="openSkin()">Open one skin…</button>
+                        </div>
+                    </div>
+                    <div id="libMain">
+                        <h2>Open a skin</h2>
+                        <div id="libFolder" class="hidden">
+                            <span id="libPath"></span>
+                            <button class="link" onclick="chooseFolder()">Change folder</button>
+                        </div>
+                        <p id="libLooking">Looking for your skins…</p>
+                        <button class="btn primary hidden" id="libGrant" onclick="grantSkins()">Open your skins</button>
+                        <div class="picker hidden" id="startPick">
+                            <div class="search">
+                                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.75"/><path d="M9.5 9.5 13 13"/></svg>
+                                <input type="text" id="startSearch" role="combobox" aria-label="Search skins" aria-expanded="true" aria-autocomplete="list" aria-controls="startList" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div class="skinlist">
+                                <div id="startList" role="listbox" aria-label="Skins"></div>
+                                <div class="nomatch hidden" id="startNone">
+                                    <p id="startNoneText" role="status"></p>
+                                    <button class="link" id="startClear">Clear search</button>
+                                </div>
+                            </div>
+                        </div>
+                        <button class="link" onclick="openSkin()">Open a skin from another place…</button>
+                    </div>
                 </div>
                 <div class="note">Everything stays on this computer.</div>
             </div>
@@ -1799,13 +1900,17 @@
             show('work', !start);
             show('bar', !start);
             show('tabs', !nothingLoaded());
-            show('btnSkin', !start || !!sk);
-            $('btnSkin').textContent = sk ? 'Close skin' : 'Open skin folder';
+            show('skinPop', !start || !!sk);
+            $('skinBtnName').textContent = sk ? sk.name : 'Open a skin';
+            $('btnSkin').title = sk ? sk.name : '';
+            show('btnReload', !!sk);
+            $('skinName').classList.toggle('sr', !S.reading); // the button shows the name
             const name = S.reading ? 'Reading the skin…' : sk ? sk.name : '';
             if ($('skinName').textContent !== name) $('skinName').textContent = $('skinName').title = name; // live region
             // Nothing can be edited while a save runs, or it would write a mix of old and new values
             ['panel', 'tabs', 'stage'].forEach(id => { $(id).inert = !!sk?.busy; });
             show('selSkinKeys', !!sk);
+            if (typeof renderSkins === 'function') renderSkins(); // skins.js loads after the first update
             if (!sk) return;
             const counts = sk.ini.keyCounts();
             const opts = KEY_COUNTS.map(n => `<option value="${n}">${n}K${counts.includes(n) ? '' : ' (not in skin.ini)'}</option>`).join('');
@@ -2661,7 +2766,7 @@
         const noSkinIni = () => showToast('No skin.ini in that folder. Pick a skin folder inside osu!\\Skins.');
 
         async function openSkin() {
-            if (S.skin?.busy) return;
+            if (S.skin?.busy || S.reading) return;
             let fs;
             try {
                 if (hasBridge()) {
@@ -2679,10 +2784,19 @@
                 if (!(e && e.name === 'AbortError')) showToast('Could not open the folder.');
                 return;
             }
+            await openFS(() => fs);
+        }
+
+        // One open at a time. get() returns the skin's folder, or nothing to stop
+        async function openFS(get) {
+            if (S.skin?.busy || S.reading) return;
             S.reading = true;
             update();
             try {
-                await showSkin(fs);
+                const fs = await get();
+                if (fs) await showSkin(fs);
+            } catch {
+                showToast('Could not open the skin.');
             } finally {
                 S.reading = false;
                 update();
@@ -2810,12 +2924,6 @@
             S.skin = null;
             S.et.rec = null;
             update();
-        }
-
-        // The top bar's button
-        function skinButton() {
-            if (!S.skin) openSkin();
-            else if (!S.skin.busy) closeSkin();
         }
 
         // Picking a key mode also makes it the one saved into (more can be ticked after)
@@ -3341,7 +3449,7 @@
             let message = '';
             if (!sk) {
                 message = '<h2>Etterna noteskins are made from a whole skin</h2><p class="muted">Open an osu! skin folder to turn its notes, holds and receptors into a noteskin. The skin itself is not changed.</p>' +
-                    '<button class="btn primary" onclick="openSkin()">Open skin folder</button>';
+                    '<button class="btn primary" onclick="goStart(); $(\'startSearch\').focus()">Open a skin</button>';
             } else if (sk.rec && !ready) {
                 const has = sk.ini.keyCounts().filter(k => ETTERNA_GAMES[k]);
                 message = `<h2>No Etterna noteskin for ${sk.keys}K</h2><p class="muted">Etterna noteskins are made for 4K and 7K here.` +
