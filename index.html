@@ -282,6 +282,19 @@
         #etPanel h2 { margin-top: 16px; }
         #etPanel h2:first-child { margin-top: 0; }
         #etNotes { color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+        .etfolder { color: var(--text-body); overflow-wrap: anywhere; }
+        #etFrom .views button { padding: 4px 12px; }
+        #selEtSkin { width: 100%; padding: 6px 8px; }
+        #etColour legend { margin-bottom: 8px; padding: 0; }
+        #etSwatches { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+        #etSwatches input { appearance: none; width: 26px; height: 26px; margin: 0; border: 2px solid transparent; border-radius: 50%; background: var(--c); background-clip: content-box; padding: 0; cursor: pointer; }
+        #etSwatches input:checked { border-color: var(--text); padding: 1px; }
+        #etYours h2 { margin-bottom: 8px; }
+        #etYoursList, #etFromNotes { color: var(--muted); }
+        #etYours p { margin-top: 16px; color: var(--muted); }
+        #etYoursList p { margin: 0; color: inherit; }
+        #etFromNotes { display: flex; flex-direction: column; gap: 4px; }
+        #etFromGood h2 { margin-bottom: 8px; }
 
         /* Preview */
         .views { display: flex; gap: 8px; }
@@ -781,7 +794,37 @@
                     <div id="etNotes"></div>
                     <div><button class="link" id="btnEtUndo" onclick="undoEtterna()">Put the old settings back</button></div>
                 </div>
-                <div id="etFrom"></div>
+                <div id="etFrom">
+                    <h2>Etterna noteskin</h2>
+                    <p class="etfolder">From <span id="etFromFolder"></span> <button class="link" onclick="chooseEtterna()">Change</button></p>
+                    <div class="views" role="group" aria-label="Key mode">
+                        <button id="etKeys4" onclick="setFromEtterna({ keys: 4 })">4K</button>
+                        <button id="etKeys7" onclick="setFromEtterna({ keys: 7 })">7K</button>
+                    </div>
+                    <select id="selEtSkin" aria-label="Noteskin"></select>
+                    <fieldset id="etColour">
+                        <legend>Note colour</legend>
+                        <div id="etSwatches"></div>
+                        <p class="hint">Etterna colours notes by beat; osu! can’t.</p>
+                    </fieldset>
+                    <div class="switch-row">
+                        <span><label for="chkEtJudge">Judgement images</label><span class="hint" id="hintEtJudge"></span></span>
+                        <input type="checkbox" role="switch" id="chkEtJudge" aria-describedby="hintEtJudge">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEtPlace">Position and size</label><span class="hint" id="hintEtPlace"></span></span>
+                        <input type="checkbox" role="switch" id="chkEtPlace" aria-describedby="hintEtPlace">
+                    </div>
+                    <div id="etYours">
+                        <h2>Set these in osu! yourself</h2>
+                        <div id="etYoursList"></div>
+                        <p>The app never changes osu!’s own settings file, because it can hold your login.</p>
+                    </div>
+                    <div id="etFromGood">
+                        <h2>Good to know</h2>
+                        <div id="etFromNotes"></div>
+                    </div>
+                </div>
             </div>
         </div>
 
