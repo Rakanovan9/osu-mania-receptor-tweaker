@@ -5,44 +5,30 @@ const { loadPage, fakeImage } = require('./load.js');
 
 const INI = '[General]\r\nName: Test\r\n\r\n[Mania]\r\nKeys: 1\r\nColumnWidth: 70\r\nHitPosition: 432\r\nKeyImage0: k\r\nKeyImage0D: sub\\kd\r\n';
 
-// A File System Access folder held in memory, for the page's real handleFS. A path ending in "/" is an empty folder.
+// A skin folder held in memory that behaves like bridgeFS() on desktop/app.py (its own rules: tests/app_check.py)
 function folder(files) {
     let clock = 1000;
     const store = new Map();
-    const put = (rel, data) => store.set(rel, { bytes: new Uint8Array(typeof data === 'string' ? new TextEncoder().encode(data) : data), time: ++clock });
+    const keyOf = rel => [...store.keys()].find(k => k.toLowerCase() === rel.toLowerCase());
+    const put = (rel, data) => store.set(keyOf(rel) ?? rel, { bytes: new Uint8Array(typeof data === 'string' ? new TextEncoder().encode(data) : data), time: ++clock });
     Object.entries(files).forEach(([rel, data]) => put(rel, data));
-    const file = rel => ({
-        kind: 'file',
-        async getFile() {
-            const f = store.get(rel);
-            return { lastModified: f.time, arrayBuffer: async () => f.bytes.slice().buffer };
-        },
-        async createWritable() {
-            let data;
-            return { write: async b => { root.failOn?.(rel); data = b; }, close: async () => put(rel, data) };
-        }
-    });
-    const dir = at => ({
-        kind: 'directory',
-        name: at.split('/').at(-2) || 'Test skin',
-        async *entries() {
-            const seen = new Set();
-            for (const rel of [...store.keys()]) {
-                if (!rel.startsWith(at)) continue;
-                const [name, ...rest] = rel.slice(at.length).split('/');
-                if (!name || seen.has(name)) continue;
-                seen.add(name);
-                yield [name, rest.length ? dir(`${at}${name}/`) : file(rel)];
+    const root = {
+        name: 'Test skin', store, put,
+        async read(rel) { return store.get(keyOf(rel))?.bytes.slice() ?? null; },
+        async write(rel, bytes) { root.failOn?.(rel); put(rel, bytes); },
+        async times(rels) { return Object.fromEntries(rels.map(rel => [rel, store.get(keyOf(rel))?.time ?? null])); },
+        async backups() {
+            const dirs = new Map();
+            for (const rel of store.keys()) {
+                const [, dir, file] = /^(_receptor backup\/[^/]+)\/(.+)$/.exec(rel) || [];
+                if (dir) dirs.set(dir, [...(dirs.get(dir) || []), file]);
             }
+            const key = dir => dir.replace(/(?: \((\d+)\))?$/, (_, n) => ` ${String(n || 1).padStart(3, '0')}`);
+            return [...dirs].map(([dir, files]) => ({ dir, files })).sort((a, b) => key(a.dir) < key(b.dir) ? 1 : -1);
         },
-        getDirectoryHandle: async name => dir(`${at}${name}/`),
-        getFileHandle: async name => file(at + name)
-    });
-    const root = Object.assign(dir(''), {
-        store, put,
         // Every file outside the backups, to compare byte for byte
         skin: () => Object.fromEntries([...store].filter(([rel]) => !rel.startsWith('_receptor')).map(([rel, f]) => [rel, Buffer.from(f.bytes).toString('hex')]))
-    });
+    };
     return root;
 }
 
@@ -52,7 +38,7 @@ async function setup(extra = {}) {
     const run = loadPage();
     run('Date.now = () => globalThis.now || 0');
     run('setMode')('convert');
-    await run('showSkin')(run('handleFS')(root));
+    await run('showSkin')(root);
     const tweak = async (ncw, nhp) => {
         run(`Object.assign(S.data.convert, { ncw: ${ncw}, nhp: ${nhp}, ncwTyped: true }); update()`);
         await run('convertSkin')();
@@ -70,26 +56,6 @@ async function restore(run, i) {
     run(`now = 0; askRestore(${i}); now = 600`);
     await run('restoreBackup()');
 }
-
-test('backups are listed newest first, with their files, and times are found without regard to case', async () => {
-    const run = loadPage();
-    const day = '_receptor backup/2026-12-22 21-35-10';
-    const root = folder({
-        [`${day}/skin.ini`]: 'a', [`${day} (2)/skin.ini`]: 'b', [`${day} (10)/sub/K.png`]: 'c', [`${day} (10)/skin.ini`]: 'c',
-        '_receptor backup/2026-12-23 08-00-00/k.png': 'd', '_receptor backup/2026-12-24 08-00-00/': '',
-        '_receptor backup/my own copy/k.png': 'e', '_receptor backup/loose.txt': 'f', 'Sub/K2.png': 'g'
-    });
-    const fs = run('handleFS')(root);
-    assert.deepEqual(JSON.parse(JSON.stringify(await fs.backups())), [
-        { dir: '_receptor backup/2026-12-23 08-00-00', files: ['k.png'] },
-        { dir: `${day} (10)`, files: ['sub/K.png', 'skin.ini'] },
-        { dir: `${day} (2)`, files: ['skin.ini'] },
-        { dir: day, files: ['skin.ini'] }
-    ]);
-    const times = await fs.times(['sub/k2.png', 'sub/no.png', 'no/k.png', '../k.png']);
-    assert.equal(typeof times['sub/k2.png'], 'number');
-    assert.deepEqual([times['sub/no.png'], times['no/k.png'], times['../k.png']], [null, null, null]);
-});
 
 test('save, restore an older backup, undo: every byte comes back', async () => {
     const { root, run, tweak } = await setup();
@@ -285,17 +251,13 @@ test('an empty or unreadable list says so', async () => {
     run('$("backups").close(); S.skin.fs.backups = async () => { throw new Error("denied"); }');
     await run('openBackups')();
     assert.equal(run('$("bkMsg").textContent'), 'Could not read the backups: denied');
-    run('$("backups").close(); delete S.skin.fs.backups'); // an older desktop app
-    await run('openBackups')();
-    assert.match(run('$("bkMsg").textContent'), /cannot list them/);
 });
 
-test('the desktop bridge passes backups, times and Show in folder on, and copes without them', async () => {
+test('Show in folder says so when it fails', async () => {
     const run = loadPage();
     const calls = [];
     run('(api) => { window.pywebview = { api }; }')({ show_in_folder: async (...a) => { calls.push(a); return false; } });
     const fs = run('bridgeFS')({ id: 3, name: 'a' });
-    assert.deepEqual([fs.backups, fs.times], [undefined, undefined]);
     run('(fs) => { S.skin = { fs }; }')(fs);
     await run('showInFolder')();
     assert.deepEqual(calls, [[3, '']]);

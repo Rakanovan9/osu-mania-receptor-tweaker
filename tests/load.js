@@ -106,6 +106,8 @@ function fakeSkin(files) {
         name: 'Test skin', store,
         async read(rel) { return store.get(keyOf(rel)) ?? null; },
         async write(rel, bytes) { store.set(keyOf(rel) ?? rel, new Uint8Array(bytes)); },
+        async times() { return {}; },
+        async backups() { return []; },
         text: rel => new TextDecoder().decode(store.get(keyOf(rel)))
     };
 }

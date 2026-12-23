@@ -62,10 +62,9 @@ With notes falling down, Etterna shows only the head of a hold that is shorter t
 
 ## Run
 
-- **Windows:** `Receptor Fixer.exe` is in this repo's Releases. No install needed.
-- **Browser:** open `index.html`. Opening skin folders needs Chrome or Edge, and you choose the Skins folder yourself.
+Download `Receptor Fixer.exe` from this repo's Releases and open it. No install needed. Windows 10 / 11 only.
 
-**Where skins are found (Windows app):** the folder you chose, else the one next to the installed osu! (stable), else `%LOCALAPPDATA%\osu!\Skins`. osu!(lazer) has no skin folders. To see which skin is in use, the app looks up the `Skin` line in osu!'s settings file and keeps nothing else from it.
+**Where skins are found:** the folder you chose, else the one next to the installed osu! (stable), else `%LOCALAPPDATA%\osu!\Skins`. osu!(lazer) has no skin folders. To see which skin is in use, the app looks up the `Skin` line in osu!'s settings file and keeps nothing else from it.
 
 Everything runs locally. Nothing is uploaded.
 

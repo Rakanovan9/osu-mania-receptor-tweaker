@@ -17,8 +17,6 @@ if not exist ".venv\Scripts\python.exe" (
     --add-data "%CD%\index.html;web" ^
     --add-data "%CD%\etterna.js;web" ^
     --add-data "%CD%\skins.js;web" ^
-    --add-data "%CD%\manifest.webmanifest;web" ^
-    --add-data "%CD%\sw.js;web" ^
     --add-data "%CD%\icons;web\icons" ^
     --add-data "%CD%\vendor;web\vendor" ^
     desktop\app.py || goto :error

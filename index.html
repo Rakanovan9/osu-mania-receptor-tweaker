@@ -5,10 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>osu!mania Receptor Fixer</title>
     <meta name="description" content="Tweak, make and extract osu!mania receptor (KeyImage) PNGs for any ColumnWidth and HitPosition, at 1x and @2x.">
-    <meta name="theme-color" content="#242429">
-    <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="icons/icon-192.png">
     <script src="vendor/jszip.min.js" defer></script>
     <script src="etterna.js" defer></script>
     <script src="skins.js" defer></script>
@@ -166,7 +163,6 @@
         #libMain h2 { margin: 0; }
         .start .card #libMain p { margin: 0; }
         #libMain > .link { align-self: flex-start; padding: 8px 0; }
-        #libGrant { align-self: flex-start; }
         #libFolder { display: flex; align-items: center; gap: 16px; min-height: 36px; }
         /* A long path is cut at its start */
         #libPath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--muted); }
@@ -450,7 +446,6 @@
                         </div>
                     </div>
                     <div class="menuacts">
-                        <button class="link hidden" id="menuGrant" onclick="closeMenu(true); grantSkins().then(openMenu)">Open your skins</button>
                         <button class="link hidden" id="menuChoose" onclick="closeMenu(true); chooseFolder()">Choose skins folder</button>
                         <button class="link" id="menuOther" onclick="closeMenu(true); openSkin()">Open a skin from another place…</button>
                         <button class="link" id="menuBackups" onclick="closeMenu(true); openBackups()">Backups…</button>
@@ -470,7 +465,7 @@
                     <div id="libNone" class="hidden">
                         <img src="icons/example.png" width="448" height="204" alt="">
                         <h2>Where are your osu! skins?</h2>
-                        <p id="libNoneText"></p>
+                        <p>The app looked where osu! is installed and found no Skins folder. Choose it once and it will be remembered.</p>
                         <div class="actions">
                             <button class="btn primary" onclick="chooseFolder()">Choose skins folder</button>
                             <button class="link" onclick="openSkin()">Open one skin…</button>
@@ -483,7 +478,6 @@
                             <button class="link" onclick="chooseFolder()">Change folder</button>
                         </div>
                         <p id="libLooking">Looking for your skins…</p>
-                        <button class="btn primary hidden" id="libGrant" onclick="grantSkins()">Open your skins</button>
                         <div class="picker hidden" id="startPick">
                             <div class="search">
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.75"/><path d="M9.5 9.5 13 13"/></svg>
@@ -698,7 +692,7 @@
                                 <label for="selResize">Resizing</label>
                                 <select id="selResize">
                                     <option value="sharp">Sharp (Lanczos)</option>
-                                    <option value="smooth">Smooth (browser)</option>
+                                    <option value="smooth">Smooth</option>
                                     <option value="nearest">Pixel art (nearest)</option>
                                 </select>
                             </div>
@@ -2382,28 +2376,14 @@
         // Saving
         // =====================================================================
 
-        const nativeApi = () => window.pywebview && window.pywebview.api && window.pywebview.api.save_file;
-
-        // Saves a file: a native "Save as" dialog inside the desktop app, a normal download in a browser.
-        // Resolves to false only when the user cancels the native dialog.
+        // Saves a file through a "Save as" dialog. Resolves to false when the user cancels it.
         async function downloadBlob(blob, name) {
-            if (nativeApi()) {
-                const b64 = await new Promise(resolve => {
-                    const fr = new FileReader();
-                    fr.onload = () => resolve(String(fr.result).split(',')[1]);
-                    fr.readAsDataURL(blob);
-                });
-                return !!(await window.pywebview.api.save_file(name, b64));
-            }
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.download = name;
-            a.href = url;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
-            return true;
+            const b64 = await new Promise(resolve => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result).split(',')[1]);
+                fr.readAsDataURL(blob);
+            });
+            return !!(await window.pywebview.api.save_file(name, b64));
         }
 
         const canvasToBlob = c => new Promise(resolve => c.toBlob(resolve, 'image/png'));
@@ -2751,9 +2731,8 @@
         const bytesToB64 = bytes => btoa(binStr(bytes));
         const b64ToBytes = b64 => binBytes(atob(b64));
         const canvasBytes = async c => new Uint8Array(await (await canvasToBlob(c)).arrayBuffer());
-        const hasBridge = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_skin);
 
-        // Skin folder access in the desktop app (Python side, see desktop/app.py)
+        // Skin folder access (Python side, see desktop/app.py)
         function bridgeFS({ id, name }) {
             const api = window.pywebview.api;
             return {
@@ -2763,88 +2742,9 @@
                     return b64 == null ? null : b64ToBytes(b64);
                 },
                 async write(rel, bytes) { await api.write_file(id, rel, bytesToB64(bytes)); },
-                // Missing in an older desktop app
-                backups: api.list_backups && (() => api.list_backups(id)),
-                times: api.file_times && (rels => api.file_times(id, rels)),
-                show: api.show_in_folder && (rel => api.show_in_folder(id, rel || ''))
-            };
-        }
-
-        // Skin folder access in Chrome / Edge (File System Access API). Names match without regard to
-        // case, like Windows and osu! do.
-        function handleFS(root) {
-            const parts = rel => rel.split(/[\\/]+/).filter(p => p && p !== '.');
-            async function find(dir, name, kind) {
-                for await (const [n, h] of dir.entries()) {
-                    if (h.kind === kind && n.toLowerCase() === name.toLowerCase()) return h;
-                }
-                return null;
-            }
-            return {
-                name: root.name,
-                async read(rel) {
-                    const p = parts(rel);
-                    let dir = root;
-                    for (const seg of p.slice(0, -1)) {
-                        dir = await find(dir, seg, 'directory');
-                        if (!dir) return null;
-                    }
-                    const fh = await find(dir, p[p.length - 1], 'file');
-                    return fh ? new Uint8Array(await (await fh.getFile()).arrayBuffer()) : null;
-                },
-                async write(rel, bytes) {
-                    const p = parts(rel);
-                    let dir = root;
-                    for (const seg of p.slice(0, -1)) dir = (await find(dir, seg, 'directory')) || await dir.getDirectoryHandle(seg, { create: true });
-                    const name = p[p.length - 1];
-                    const fh = (await find(dir, name, 'file')) || await dir.getFileHandle(name, { create: true });
-                    const w = await fh.createWritable();
-                    await w.write(bytes);
-                    await w.close();
-                },
-                // [{ dir, files }] of every backup folder, newest first
-                async backups() {
-                    const top = await find(root, BACKUP_DIR, 'directory');
-                    if (!top) return [];
-                    const inside = async (dir, at) => {
-                        const out = [];
-                        for await (const [n, h] of dir.entries()) {
-                            if (h.kind === 'directory') out.push(...await inside(h, `${at}${n}/`));
-                            else out.push(at + n);
-                        }
-                        return out;
-                    };
-                    const found = [];
-                    for await (const [name, h] of top.entries()) {
-                        // backupStamp(), then " (n)" for later saves in the same second
-                        const m = /^(\d{4}-\d\d-\d\d \d\d-\d\d-\d\d)(?: \((\d+)\))?$/.exec(name);
-                        if (!m || h.kind !== 'directory') continue;
-                        const files = await inside(h, '');
-                        if (files.length) found.push({ dir: `${BACKUP_DIR}/${name}`, files, at: m[1], n: +(m[2] || 1) });
-                    }
-                    found.sort((a, b) => b.at.localeCompare(a.at) || b.n - a.n);
-                    return found.map(({ dir, files }) => ({ dir, files }));
-                },
-                // { rel: last change, or null }. Each folder is listed once, however many files are asked about.
-                async times(rels) {
-                    const listings = new Map();
-                    const list = dir => {
-                        if (!listings.has(dir)) listings.set(dir, (async () => {
-                            const names = new Map();
-                            for await (const [n, h] of dir.entries()) names.set(`${h.kind}/${n.toLowerCase()}`, h);
-                            return names;
-                        })());
-                        return listings.get(dir);
-                    };
-                    const out = {};
-                    for (const rel of rels) {
-                        const p = parts(rel);
-                        let h = root;
-                        for (let i = 0; h && i < p.length; i++) h = (await list(h)).get(`${i < p.length - 1 ? 'directory' : 'file'}/${p[i].toLowerCase()}`);
-                        out[rel] = h ? (await h.getFile()).lastModified : null;
-                    }
-                    return out;
-                }
+                backups: () => api.list_backups(id),
+                times: rels => api.file_times(id, rels),
+                show: (rel = '') => api.show_in_folder(id, rel)
             };
         }
 
@@ -2852,24 +2752,14 @@
 
         async function openSkin() {
             if (S.skin?.busy || S.reading) return;
-            let fs;
+            let picked;
             try {
-                if (hasBridge()) {
-                    const picked = await window.pywebview.api.pick_skin(); // false: no skin.ini there
-                    if (picked === false) return noSkinIni();
-                    if (!picked) return;
-                    fs = bridgeFS(picked);
-                } else if (window.showDirectoryPicker) {
-                    fs = handleFS(await window.showDirectoryPicker({ id: 'skin', mode: 'readwrite' }));
-                } else {
-                    showToast('This browser cannot open folders. Use the desktop app, Chrome or Edge.');
-                    return;
-                }
-            } catch (e) {
-                if (!(e && e.name === 'AbortError')) showToast('Could not open the folder.');
-                return;
+                picked = await window.pywebview.api.pick_skin(); // false: no skin.ini there
+            } catch {
+                return showToast('Could not open the folder.');
             }
-            await openFS(() => fs);
+            if (picked === false) return noSkinIni();
+            if (picked) await openFS(() => bridgeFS(picked));
         }
 
         // One open at a time. get() returns the skin's folder, or nothing to stop
@@ -2923,7 +2813,7 @@
         // app can be told later. times: lower-case rel -> time (null: no such file)
         async function stampFiles(fs, times, rels) {
             const want = [...new Set(rels.map(r => r.toLowerCase()))].filter(r => !times.has(r));
-            if (!fs.times || !want.length) return times;
+            if (!want.length) return times;
             try {
                 for (const [rel, t] of Object.entries(await fs.times(want))) times.set(rel, t);
             } catch { /* a file without a time is just not watched */ }
@@ -2933,7 +2823,7 @@
         // Files changed outside the app since the page read them. Nothing polls: coming back to the window asks.
         async function checkDisk() {
             const sk = S.skin;
-            if (!sk || sk.busy || sk.stale || !sk.times || !sk.fs.times) return;
+            if (!sk || sk.busy || sk.stale || !sk.times) return;
             const { times, keys } = sk;
             const rels = [...times.keys()];
             let now;
@@ -3412,7 +3302,6 @@
         async function listBackups() {
             const view = bk;
             try {
-                if (!view.sk.fs.backups) throw new Error('this version of the app cannot list them');
                 view.list = await view.sk.fs.backups();
                 view.error = '';
             } catch (e) {
@@ -3449,7 +3338,7 @@
             $('bkMsg').textContent = error || (list ? 'No backups yet. The app makes one each time you save into this skin.' : 'Reading…');
             show('bkMsg', !rows);
             show('bkList', rows);
-            show('bkShow', rows && !!sk.fs.show);
+            show('bkShow', rows);
             const dates = rows ? backupDates(list) : [];
             const names = new Set(sk.ini.keyCounts().flatMap(k => skinReceptors(sk.ini, k).cols.flatMap(c => [...c.upAll, ...c.downAll])).map(n => n.toLowerCase()));
             // Folder and file names are untrusted: escaped, and the handlers get only a row's number
@@ -3603,7 +3492,7 @@
         function barDone(sk) {
             barSay(sk.msg.title, sk.msg.sub);
             setHtml($('barActions'), '<button class="link" onclick="clearResult()">Done</button>' +
-                (sk.fs.show ? '<button class="link" onclick="showInFolder()">Show in folder</button>' : '') +
+                '<button class="link" onclick="showInFolder()">Show in folder</button>' +
                 (sk.undo ? `<button class="btn"${sk.busy ? ' disabled' : ''} onclick="undoSave()">Undo last save</button>` : ''));
         }
 
@@ -4097,11 +3986,6 @@
         ['cvBefore', 'cvAfter', 'cvGame', 'cvEtterna'].forEach(id => ro.observe($(id).parentElement));
 
         setMode(S.mode);
-
-        // Installable / offline when served over http(s); file:// keeps working without it (and so does the desktop app)
-        if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.chrome?.webview) {
-            navigator.serviceWorker.register('sw.js').catch(() => {});
-        }
     </script>
 </body>
 </html>
