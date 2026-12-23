@@ -240,7 +240,9 @@ function etternaCap(img, { clear, rows }, h) {
     if (rows === clear) return etternaCanvas(2);
     const data = etternaRows(img, clear, rows - clear, h);
     etternaFlip(data);
-    return etternaCanvas(h, data);
+    // Clear rows up to a power of two: the graphics card adds them anyway, but Etterna leaves noise in those,
+    // which showed as a line on short holds
+    return etternaCanvas(2 ** Math.ceil(Math.log2(h)), data);
 }
 
 // Blends a tile's two ends into each other, so they meet without a line when it repeats

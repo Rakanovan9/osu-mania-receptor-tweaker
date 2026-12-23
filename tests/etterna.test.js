@@ -224,8 +224,8 @@ test('percy bodies: the clear rows shorten the hold and the end becomes the bott
     const res = await convert(files);
     // A body row is 1/1.6 units, so 1.25 px here. Rows 10..30, head side first
     const cap = image(res, 'Left Hold Bottomcap');
-    assert.deepStrictEqual([cap.width, cap.height], [128, 25]);
-    assert.ok(alpha(cap, 64, 2) > 200 && alpha(cap, 64, 22) > 200 && alpha(cap, 4, 12) < 20);
+    assert.deepStrictEqual([cap.width, cap.height], [128, 32]); // 25 rows, then clear ones up to a power of two
+    assert.ok(alpha(cap, 64, 2) > 200 && alpha(cap, 64, 22) > 200 && alpha(cap, 64, 25) === 0 && alpha(cap, 4, 12) < 20);
     assert.strictEqual(span(image(res, 'Left Hold Tail')), null);
     // 30 rows = 37.5 px = 18.75 units short of the tail's center; the size of the blank tail does not matter
     assert.strictEqual(res.lanes[0].tailOffset, -19);
