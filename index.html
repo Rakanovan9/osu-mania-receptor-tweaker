@@ -8,6 +8,10 @@
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
     <script src="vendor/jszip.min.js" defer></script>
     <script src="etterna.js" defer></script>
+    <script src="judgements.js" defer></script>
+    <script src="game-settings.js" defer></script>
+    <script src="from-etterna.js" defer></script>
+    <script src="from-etterna-ui.js" defer></script>
     <script src="skins.js" defer></script>
     <style>
         :root {
@@ -201,7 +205,7 @@
         /* Working screen */
         .work { flex: 1; min-height: 0; display: flex; }
         .panel { flex: none; width: 320px; overflow-y: auto; background: var(--panel); padding: 24px; }
-        .panel section, #toolPanel, #etPanel { display: flex; flex-direction: column; }
+        .panel section, #toolPanel, #etPanel, #etTo, #etFrom { display: flex; flex-direction: column; }
         #toolPanel { gap: 24px; }
         .panel section { gap: 8px; }
         .panel h2 { margin: 0; }
@@ -271,7 +275,7 @@
         #advancedBody .field { grid-template-columns: minmax(0, 1fr) auto; }
         #advancedBody .field select { grid-column: 2; }
 
-        #etPanel { gap: 16px; }
+        #etPanel, #etTo, #etFrom { gap: 16px; }
         #etPanel label[for="inEtName"] { display: block; margin-bottom: 4px; }
         #etPanel input[type="text"] { width: 100%; padding: 6px 12px; }
         #etPanel h2 { margin-top: 16px; }
@@ -424,7 +428,7 @@
             <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')" title="Move a receptor to new skin.ini values, for example HitPosition 467 → 432">Tweak</button>
             <button class="tab" role="tab" id="tab-make" onclick="setMode('make')" title="Turn a square image into a receptor for your ColumnWidth and HitPosition">Make</button>
             <button class="tab" role="tab" id="tab-restore" onclick="setMode('restore')" title="Turn a skin's receptor back into a square image">Extract</button>
-            <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Turn the open skin into an Etterna noteskin">To Etterna</button>
+            <button class="tab" role="tab" id="tab-etterna" onclick="setMode('etterna')" title="Take a skin and its settings from osu! to Etterna, or back">Etterna</button>
         </div>
         <div class="skinctl">
             <span id="skinName" class="sr" role="status"></span>
@@ -502,6 +506,7 @@
                 <button class="pick" onclick="startTool('convert')"><b>Tweak</b><span>Move a receptor to new skin.ini values, for example HitPosition 467 to 432.</span></button>
                 <button class="pick" onclick="startTool('make')"><b>Make</b><span>Turn a square image into a receptor, or a full arrow set.</span></button>
                 <button class="pick" onclick="startTool('restore')"><b>Extract</b><span>Turn a skin's receptor back into a square image you can edit.</span></button>
+                <button class="pick" onclick="S.et.way = 'from'; setMode('etterna')"><b>Etterna → osu!</b><span>Turn a noteskin from your Etterna into an osu! skin.</span></button>
             </div>
         </div>
     </main>
@@ -729,21 +734,28 @@
             </div>
 
             <div id="etPanel" class="hidden">
-                <h2>Etterna noteskin</h2>
-                <div>
-                    <label for="inEtName">Name</label>
-                    <input type="text" id="inEtName" spellcheck="false">
+                <div class="views" role="group" aria-label="Direction">
+                    <button id="etWayTo" onclick="setWay('to')">osu! → Etterna</button>
+                    <button id="etWayFrom" onclick="setWay('from')">Etterna → osu!</button>
                 </div>
-                <div class="switch-row">
-                    <span><label for="chkEtDown">Notes fall down</label><span class="hint">Turn off for upscroll</span></span>
-                    <input type="checkbox" role="switch" id="chkEtDown">
+                <div id="etTo">
+                    <h2>Etterna noteskin</h2>
+                    <div>
+                        <label for="inEtName">Name</label>
+                        <input type="text" id="inEtName" spellcheck="false">
+                    </div>
+                    <div class="switch-row">
+                        <span><label for="chkEtDown">Notes fall down</label><span class="hint">Turn off for upscroll</span></span>
+                        <input type="checkbox" role="switch" id="chkEtDown">
+                    </div>
+                    <div class="switch-row" id="swapRow">
+                        <span><label for="chkEtSwap">Swap keys 2 and 3</label><span class="hint">Etterna uses left, down, up, right</span></span>
+                        <input type="checkbox" role="switch" id="chkEtSwap">
+                    </div>
+                    <h2>Good to know</h2>
+                    <div id="etNotes"></div>
                 </div>
-                <div class="switch-row" id="swapRow">
-                    <span><label for="chkEtSwap">Swap keys 2 and 3</label><span class="hint">Etterna uses left, down, up, right</span></span>
-                    <input type="checkbox" role="switch" id="chkEtSwap">
-                </div>
-                <h2>Good to know</h2>
-                <div id="etNotes"></div>
+                <div id="etFrom"></div>
             </div>
         </div>
 
@@ -857,8 +869,9 @@
             mode: 'convert',
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
-            // To Etterna tab settings, and the noteskin built from them (id: the latest build)
-            et: { down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
+            // Etterna tab. way: 'to' (osu! → Etterna) or 'from' (Etterna → osu!, all of it in from-etterna-ui.js). The rest is
+            // for 'to': its settings, and the noteskin built from them (id: the latest build)
+            et: { way: 'to', down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -1127,7 +1140,7 @@
 
         // Everything needed to preview and export the current tool's result.
         function compute(d = cur(), mode = S.mode) {
-            if (!d?.src) return null; // the To Etterna tab has no image of its own
+            if (!d?.src) return null; // the Etterna tab has no image of its own
             const W = d.src.width;
             const H = d.src.height;
             const r = { mode, W, H, d };
@@ -1751,9 +1764,10 @@
 
         // Sizes playfields side by side (widths in osu! units) into a canvas, under a caption each.
         // Shows the whole 480-unit screen when it fits, else the bottom needSpan units of it.
-        function fieldLayout(canvas, widths, needSpan = 480) {
+        // strip: room kept free between caption and field (see drawJudges)
+        function fieldLayout(canvas, widths, needSpan = 480, strip = 0) {
             const g = prepCanvas(canvas);
-            const gap = g.W < 600 ? 24 : 52, head = 28;
+            const gap = g.W < 600 ? 24 : 52, head = 28 + strip;
             const total = widths.reduce((a, b) => a + b, 0);
             const tall = g.H - head - 2;
             const unit = Math.max(0.05, Math.min((g.W - gap * (widths.length - 1) - 2) / total,
@@ -1804,6 +1818,34 @@
             ctx.strokeStyle = '#fbbf24';
             ctx.lineWidth = 2;
             ctx.strokeRect(left, Y(hp) - size, size, size);
+        }
+
+        const JUDGE_STRIP = 88;
+
+        // The Etterna tab's judgements: all six in a strip above a field (made with that much room), the 300 with a combo in the
+        // field. images: per judgement, best first, { canvas, units: osu! units per px } or null for a blank one.
+        // at: { judge, combo: y of their centers, ink: height of a combo digit }, in osu! units.
+        function drawJudges({ ctx, unit, Y }, x, w, images, at) {
+            ctx.fillStyle = '#0c0c0e';
+            ctx.fillRect(x, 28, w, JUDGE_STRIP - 16);
+            const cell = (w - 24) / images.length, cy = 28 + (JUDGE_STRIP - 16) / 2;
+            const put = ({ canvas, units }, cx, y, k) =>
+                ctx.drawImage(canvas, cx - canvas.width * units * k / 2, y - canvas.height * units * k / 2, canvas.width * units * k, canvas.height * units * k);
+            const all = images.filter(Boolean);
+            // One scale for all six, so their sizes compare
+            const k = Math.min(1, ...all.map(i => (cell - 8) / (i.canvas.width * i.units)), ...all.map(i => (JUDGE_STRIP - 32) / (i.canvas.height * i.units)));
+            ctx.font = `600 14px ${UI_FONT}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#a4a4b0';
+            images.forEach((img, i) => {
+                const cx = x + 12 + cell * (i + 0.5);
+                if (img) put(img, cx, cy, k); else ctx.fillText('–', cx, cy);
+            });
+            if (images[1]) put(images[1], x + w / 2, Y(at.judge), unit);
+            ctx.fillStyle = '#fff';
+            ctx.font = `600 ${at.ink * unit / 0.72}px ${UI_FONT}`; // digits are about 0.72 em tall
+            ctx.fillText('127', x + w / 2, Y(at.combo));
         }
 
         // In-game view in osu!'s 480-unit screen space. A KeyImage is stretched to ColumnWidth
@@ -1921,7 +1963,7 @@
         const show = (id, on) => $(id).classList.toggle('hidden', !on);
         const nothingLoaded = () => !S.skin && !Object.values(S.data).some(d => d.src);
         // The start screen: asked for, or no skin and nothing for the current tool to work on
-        const onStart = () => S.home || (!S.skin && (cur() ? !cur().src : nothingLoaded()));
+        const onStart = () => S.home || (!S.skin && (cur() ? !cur().src : S.et.way === 'to' && nothingLoaded()));
 
         // Top bar, and which screen is up
         function renderShell() {
@@ -1930,7 +1972,7 @@
             show('start', start);
             show('work', !start);
             show('bar', !start);
-            show('tabs', !nothingLoaded());
+            show('tabs', !start || !nothingLoaded());
             show('skinPop', !start || !!sk);
             $('skinBtnName').textContent = sk ? sk.name : 'Open a skin';
             $('btnSkin').title = sk ? sk.name : '';
@@ -2290,7 +2332,7 @@
                 showToast('Not an image. Use PNG, WebP or JPEG.');
                 return;
             }
-            if (S.mode === 'etterna') setMode('convert'); // the To Etterna tab takes no image
+            if (S.mode === 'etterna') setMode('convert'); // the Etterna tab takes no image
             const mode = S.mode;
             let c;
             try {
@@ -3577,7 +3619,7 @@
         }
 
         // =====================================================================
-        // To Etterna tab: the conversion itself is in etterna.js
+        // Etterna tab: the conversion itself is in etterna.js
         // =====================================================================
 
         const etName = () => (S.skin.etName ?? S.skin.name).trim() || S.skin.name;
@@ -3608,10 +3650,24 @@
             update();
         }
 
+        function setWay(way) {
+            S.et.way = way;
+            update();
+        }
+
         function renderEtterna() {
+            const to = S.et.way === 'to';
+            $('etWayTo').setAttribute('aria-pressed', to);
+            $('etWayFrom').setAttribute('aria-pressed', !to);
+            show('etFrom', !to);
+            if (!to) {
+                show('etTo', false);
+                renderFromEtterna();
+                return;
+            }
             const sk = S.skin;
             const ready = !!(sk && sk.rec && ETTERNA_GAMES[sk.keys]);
-            show('panel', ready);
+            show('etTo', ready);
             show('etBox', ready);
             // A restore's result, or a change on disk, shows in the bar here too (in any key mode)
             const made = JSON.stringify(['etterna', sk?.etName, S.et.down, S.et.swap]);
@@ -3667,6 +3723,7 @@
 
         // The open skin in osu!mania (left) next to the noteskin in Etterna (right)
         function drawEtterna() {
+            if (S.et.way === 'from') return drawFromEtterna();
             const sk = S.skin;
             if (!sk || !sk.rec || !ETTERNA_GAMES[sk.keys]) return;
             const res = S.et.result;

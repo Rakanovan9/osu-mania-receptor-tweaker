@@ -17,6 +17,9 @@ if not exist ".venv\Scripts\python.exe" (
     --add-data "%CD%\index.html;web" ^
     --add-data "%CD%\etterna.js;web" ^
     --add-data "%CD%\game-settings.js;web" ^
+    --add-data "%CD%\judgements.js;web" ^
+    --add-data "%CD%\from-etterna.js;web" ^
+    --add-data "%CD%\from-etterna-ui.js;web" ^
     --add-data "%CD%\skins.js;web" ^
     --add-data "%CD%\icons;web\icons" ^
     --add-data "%CD%\vendor;web\vendor" ^
