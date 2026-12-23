@@ -738,6 +738,10 @@
                     <button id="etWayTo" onclick="setWay('to')">osu! → Etterna</button>
                     <button id="etWayFrom" onclick="setWay('from')">Etterna → osu!</button>
                 </div>
+                <div id="etNone" class="hidden">
+                    <p>Etterna was not found on this computer.</p>
+                    <button class="btn" onclick="chooseEtterna()">Choose Etterna’s folder</button>
+                </div>
                 <div id="etTo">
                     <h2>Etterna noteskin</h2>
                     <div>
@@ -870,8 +874,9 @@
             home: false,       // the start screen was asked for (it also shows when there is nothing to work on)
             view: 'game',      // preview: 'game' (playfields) or 'file' (before / after and file names)
             // Etterna tab. way: 'to' (osu! → Etterna) or 'from' (Etterna → osu!, all of it in from-etterna-ui.js). The rest is
-            // for 'to': its settings, and the noteskin built from them (id: the latest build)
-            et: { way: 'to', down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
+            // for 'to': its settings, and the noteskin built from them (id: the latest build). info: etterna_info(), null until
+            // read; cfg: osu_settings()
+            et: { way: 'to', info: null, cfg: {}, down: true, swap: false, id: 0, key: '', rec: null, result: null, osu: null, error: '' },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -2287,6 +2292,7 @@
             }
             syncInputs();
             update();
+            readEtterna();
         }
 
         function setOption(key, value) {
@@ -3650,6 +3656,26 @@
             update();
         }
 
+        // What Etterna and osu! are set to now. Read again on every visit: both games can change it, or start and close.
+        async function readEtterna() {
+            const api = window.pywebview?.api;
+            if (S.mode !== 'etterna' || !api?.etterna_info) return;
+            try {
+                [S.et.info, S.et.cfg] = await Promise.all([api.etterna_info(), api.osu_settings()]);
+            } catch (e) {
+                showToast(`Could not read Etterna's settings: ${e && e.message ? e.message : e}`);
+            }
+            if (S.mode === 'etterna') update();
+        }
+
+        async function chooseEtterna() {
+            const info = await window.pywebview.api.choose_etterna_folder();
+            if (info === null) return; // cancelled
+            if (!info) return showToast('That folder is not Etterna’s. Choose the one that holds Program and NoteSkins.');
+            S.et.info = info;
+            update();
+        }
+
         function setWay(way) {
             S.et.way = way;
             update();
@@ -3660,6 +3686,7 @@
             $('etWayTo').setAttribute('aria-pressed', to);
             $('etWayFrom').setAttribute('aria-pressed', !to);
             show('etFrom', !to);
+            show('etNone', S.et.info?.found === false);
             if (!to) {
                 show('etTo', false);
                 renderFromEtterna();
@@ -4024,6 +4051,8 @@
         setupDropAndPaste();
         // Coming back to the window: has anything changed the open skin meanwhile?
         window.addEventListener('focus', checkDisk);
+        window.addEventListener('focus', readEtterna);
+        window.addEventListener('pywebviewready', readEtterna); // the app opened on the Etterna tab
         document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDisk(); });
         $('backups').addEventListener('close', keepFocus);
 
