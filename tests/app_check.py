@@ -68,6 +68,13 @@ with tempfile.TemporaryDirectory() as root:
     assert api.read_file(b["id"], "k.png") is None
     assert api.read_file(b["id"], "../a/k.png") is None
     assert api.read_file(b["id"], "Q:/k.png") is None
+    # A network path in a skin.ini is refused without contacting the server
+    real, asked = os.path.realpath, []
+    os.path.realpath = lambda p, **k: asked.append(str(p)) or real(p, **k)
+    for path in ("//server/share/k.png", r"\\server\share\k.png", r"\\?\UNC\server\share\k.png"):
+        assert api.read_file(b["id"], path) is None
+    os.path.realpath = real
+    assert not [p for p in asked if "server" in p]
     assert refused(lambda: api.write_file(a["id"], "../b/k.png", data))
     assert refused(lambda: api.write_file(99, "k.png", data))
 

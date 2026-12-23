@@ -158,8 +158,9 @@ class Api:
         root = self._skins.get(skin)
         if not root:
             raise ValueError("no skin folder open")
-        path = os.path.realpath(os.path.join(root, rel))
-        if os.path.commonpath([path, root]) != root:
+        # Compared as text first: realpath on a "\\server\share" named by a skin.ini would contact that server
+        path = os.path.normpath(os.path.join(root, rel))
+        if os.path.commonpath([path, root]) != root or os.path.commonpath([os.path.realpath(path), root]) != root:
             raise ValueError("path outside the skin folder")
         return path
 
