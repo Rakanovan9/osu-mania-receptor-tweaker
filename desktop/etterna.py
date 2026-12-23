@@ -9,6 +9,7 @@ import os
 import re
 from xml.sax.saxutils import escape, unescape
 
+QUOTES = {"'": "&apos;", '"': "&quot;"}  # Etterna writes these too
 GAMES = {4: ("dance", ["Left", "Down", "Up", "Right"]), 7: ("kb7", [f"Key{i}" for i in range(1, 8)])}
 PLACES = [r"C:\Games\Etterna", r"C:\Etterna",
           os.path.expandvars(r"%ProgramFiles%\Etterna"), os.path.expandvars(r"%ProgramFiles(x86)%\Etterna")]
@@ -53,8 +54,8 @@ def _valid(folder):
 
 
 def find(choice):
-    """The Etterna folder: the saved choice, else a likely place; None if there is none."""
-    folder = next((f for f in [choice, *PLACES] if _valid(f)), None)
+    """The Etterna folder: the saved choice, without one a likely place; None if there is none."""
+    folder = next((f for f in ([choice] if choice else PLACES) if _valid(f)), None)
     return folder and os.path.realpath(folder)
 
 
@@ -209,7 +210,7 @@ class _Settings:
         lines = list(re.finditer(rf"(?s)<{game}\s*/>|<{game}>(.*?)</{game}>", inner))
         if len(blocks) != 1 or len(lines) > 1:
             raise ValueError(f"can't find the {game} modifiers exactly once in Etterna.xml")
-        items = [i.strip() for i in unescape((lines[0][1] or "") if lines else "").split(",") if i.strip()]
+        items = [i.strip() for i in unescape((lines[0][1] or "") if lines else "", {v: k for k, v in QUOTES.items()}).split(",") if i.strip()]
 
         def is_part(item):
             if part == "noteskin":
@@ -225,7 +226,7 @@ class _Settings:
                   "noteskin": len(rest)}[part]
             rest.insert(at, new[0])
         eol = "\r\n" if "\r\n" in text else "\n"
-        line = f"<{game}>{escape(', '.join(rest))}</{game}>" if rest else ""
+        line = f"<{game}>{escape(', '.join(rest), QUOTES)}</{game}>" if rest else ""
         if lines:
             inner = inner[:lines[0].start()] + line + inner[lines[0].end():]
         elif line:
@@ -362,7 +363,7 @@ def _current(edit, profile, keys):
 
 def info(root):
     result = {"found": bool(root), "folder": root, "running": False, "theme": False,
-              "noteskins": {game: [] for game, _ in GAMES.values()}, "judgements": [], "can_undo": False, "values": {}}
+              "noteskins": {game: [] for game, _ in GAMES.values()}, "can_undo": False, "values": {}}
     if not root:
         return result
     edit = _Settings(root)
@@ -375,7 +376,6 @@ def info(root):
         theme=bool(profile) and os.path.isdir(os.path.join(root, "Themes", "Rebirth")) and os.path.isfile(
             os.path.join(root, "Save", "LocalProfiles", profile, "Rebirth_settings", "playerConfig.lua")),
         noteskins={game: _names(os.path.join(root, "NoteSkins", game), True) for game, _ in GAMES.values()},
-        judgements=[JUDGMENTS + n for n in _names(os.path.join(root, JUDGMENTS), False) if n.lower().endswith(".png")],
         can_undo=os.path.isfile(os.path.join(root, UNDO)),
         values={str(keys): _current(edit, profile, keys) for keys in GAMES})
     return result
@@ -565,6 +565,13 @@ def _changes(root, edit, settings, files):
     return changes
 
 
+def _unchanged(sid, a, b):
+    """Whether Etterna still has what was there. Of a key it refills the last slot, its default, by itself."""
+    if sid[0] == "key":
+        a, b = (((v or "") + "::").split(":")[:2] for v in (a, b))
+    return _same(a, b)
+
+
 def _old_settings(root):
     try:
         with open(os.path.join(root, UNDO), encoding="utf-8") as f:
@@ -601,23 +608,26 @@ def _closed(root):
         raise ValueError("close Etterna first: it writes its settings back when it closes")
 
 
-def install(root, files, settings, ours=()):
+def install(root, files, settings, ours=(), remember=lambda hashes: None):
     """files: [{"path", "data_b64"}]. settings: see _check. Everything is checked before anything is written.
-    ours: see _files. Returns the hashes of the judgement images written now."""
+    ours: see _files. remember is told the hashes of the judgement images just before they are written."""
     _closed(root)
     out = _files(root, files, ours)
     top = os.path.normcase(os.path.realpath(os.path.join(root, JUDGMENTS))) + os.sep
-    written = [hashlib.sha256(data).hexdigest() for path, data in out.items() if os.path.normcase(path).startswith(top)]
+    sheets = [hashlib.sha256(data).hexdigest() for path, data in out.items() if os.path.normcase(path).startswith(top)]
     edit = _Settings(root)
     changes = _changes(root, edit, settings, out)
     if changes:
         record = _old_settings(root)
         for sid, (old, new) in changes.items():
-            record[sid] = [record[sid][0] if sid in record else old, new]  # the very first old value stays
+            # The very first old value stays, unless the user has set another one since
+            kept = sid in record and _unchanged(tuple(sid.split("|")), old, record[sid][1])
+            record[sid] = [record[sid][0] if kept else old, new]
         out[os.path.join(root, UNDO)] = json.dumps(record, indent=1).encode()
         out.update(edit.changed())
+    remember(sheets)
     _write_all(out)
-    return written
+    return True
 
 
 def _restorable(sid, value):
@@ -656,12 +666,12 @@ def undo(root):
             if sid[0] == "mod" and sid[-1] == "noteskin":
                 edit.skins[sid[2]].update(v.casefold() for v in (old, new) if v)
             current = edit.get(sid)
-            if _same(current, new):
+            if _unchanged(sid, current, new):
                 edit.set(sid, old)
                 result["restored"].append(label)
-            elif not _same(current, old):
+            elif not _unchanged(sid, current, old):
                 result["left"].append(label)
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError):
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):  # an unreadable file ends the undo
             result["left"].append(label)
     _write_all(edit.changed())
     result = {name: list(dict.fromkeys(labels)) for name, labels in result.items()}

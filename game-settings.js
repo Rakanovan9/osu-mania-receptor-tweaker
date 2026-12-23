@@ -16,7 +16,7 @@ const ETTERNA_KEY_NAMES = {
     Enter: 'enter', Tab: 'tab', Back: 'backspace', CapsLock: 'caps lock', Insert: 'insert', Delete: 'delete',
     Home: 'home', End: 'end', PageUp: 'pgup', PageDown: 'pgdn',
     // other names .NET has for the same keys
-    Oem1: ';', Oem2: '/', Oem3: '`', Oem4: '[', Oem5: 'backslash', Oem6: ']', Oem7: "'", OemBackslash: 'backslash',
+    Oem1: ';', Oem2: '/', Oem3: '`', Oem4: '[', Oem5: 'backslash', Oem6: ']', Oem7: "'",
     LShiftKey: 'left shift', RShiftKey: 'right shift', LControlKey: 'left ctrl', RControlKey: 'right ctrl',
     LMenu: 'left alt', RMenu: 'right alt', Return: 'enter', Prior: 'pgup', Next: 'pgdn',
     ...Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => [c, c.toLowerCase()])),

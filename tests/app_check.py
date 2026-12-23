@@ -273,7 +273,7 @@ with tempfile.TemporaryDirectory() as root:
     real_running = etterna.running
     api = Api()
     assert api.osu_settings() == {"ManiaSpeed": "30", "Width": "1280", "Height": "720", "Fullscreen": "0",
-                                  "ManiaLayouts4K": "Z C OemComma OemQuestion", "ManiaLayoutSelected4K": "0"}
+                                  "ManiaLayouts4K": "Z C OemComma OemQuestion"}
     assert api.etterna_info()["found"] is False and api.etterna_list("NoteSkins") == {"dirs": [], "files": []}
     fails(lambda: api.etterna_install([], {}), "not found")
     picked = None
@@ -285,7 +285,6 @@ with tempfile.TemporaryDirectory() as root:
     assert info["found"] and info["theme"] and not info["running"] and not info["can_undo"] and info["folder"] == game
     assert Api().etterna_info()["folder"] == game and Api().skins_info()["found"]  # both choices are kept
     assert info["noteskins"] == {"dance": ["default"], "kb7": ["default"]}
-    assert info["judgements"] == ["Assets/Judgments/default 1x6 (Doubleres).png"]
     assert info["values"]["4"] == {
         "keyCount": 4, "DisplayWidth": 1024, "DisplayHeight": 768, "DisplayAspectRatio": 1.333333,
         "ReceptorSize": 100, "ComboLabel": True, "NoteFieldX": 0, "NoteFieldY": 0, "JudgmentX": 0, "JudgmentY": -40,
@@ -382,6 +381,67 @@ with tempfile.TemporaryDirectory() as root:
     assert api.etterna_undo() == {"restored": ["CMod"], "left": ["ReceptorSize"]}
     assert b"ReceptorSize= 130" in tree(game)["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
     put_bytes(config, CONFIG, "\n")
+
+    # tuned between two setups: undo brings the tuned value back
+    tuned = {"keyCount": 4, "ReceptorSize": 109}
+    api.etterna_install([], tuned)
+    put_bytes(config, CONFIG.replace("ReceptorSize= 100", "ReceptorSize= 87"), "\n")
+    api.etterna_install([], {**tuned, "ReceptorSize": 120})
+    # a file that can't be read ends an undo before anything is written; the next one works
+    real_open = open
+    def locked(path, *args, **kw):
+        if str(path).endswith("playerConfig.lua"):
+            raise PermissionError(13, "locked")
+        return real_open(path, *args, **kw)
+    etterna.open = locked
+    try:
+        api.etterna_undo()
+        raise SystemExit("undo without playerConfig.lua")
+    except PermissionError:
+        pass
+    del etterna.open
+    assert api.etterna_undo() == {"restored": ["ReceptorSize"], "left": []}
+    assert b"ReceptorSize= 87" in tree(game)["Save/LocalProfiles/00000000/Rebirth_settings/playerConfig.lua"]
+    put_bytes(config, CONFIG, "\n")
+
+    # Etterna refills a key's last slot with its default: still undone. "Left=X, Down=C" were the user's own.
+    own = KEYMAPS.replace("1_Down=::Key_x", "1_Down=Key_c").replace("1_Left=::Key_z", "1_Left=Key_x::Key_z")
+    put_bytes(keymaps, own)
+    api.etterna_install([], {"keyCount": 4, "Keys": ["d", "f", "j", "k"]})
+    put_bytes(keymaps, tree(game)["Save/Keymaps.ini"].decode().replace("\r\n", "\n").replace("1_Down=Key_f\n", "1_Down=Key_f::Key_x\n"))
+    assert api.etterna_undo() == {"restored": ["Keys"], "left": []}
+    assert tree(game)["Save/Keymaps.ini"].decode().replace("\r\n", "\n") == own
+    put_bytes(keymaps, KEYMAPS)
+
+    # a noteskin name with a quote, as Etterna writes it
+    put(os.path.join(game, "NoteSkins", "dance", "bob's", "NoteSkin.lua"), "return {}")
+    put_bytes(xml, XML.replace("Overhead, default", "Overhead, bob&apos;s"))
+    before = tree(game)
+    assert api.etterna_info()["values"]["4"]["NoteSkin"] == "bob's"
+    api.etterna_install([], {"keyCount": 4, "CMod": 500})
+    assert b"<dance>C500, Overhead, bob&apos;s</dance>" in tree(game)["Save/LocalProfiles/00000000/Etterna.xml"]
+    api.etterna_undo()
+    assert tree(game) == before
+    put_bytes(xml, XML)
+
+    # a setup that failed half way: its judgement image is still known as ours
+    broken = etterna._write_all
+    def half(out):
+        broken({p: d for p, d in out.items() if p.endswith(".png")})
+        raise PermissionError(13, "read-only")
+    etterna._write_all = half
+    try:
+        api.etterna_install([{"path": "Assets/Judgments/half 1x6.png", "data_b64": b64("a")}], {"keyCount": 4, "CMod": 500})
+        raise SystemExit("half a setup passed")
+    except PermissionError:
+        etterna._write_all = broken
+    api.etterna_install([{"path": "Assets/Judgments/half 1x6.png", "data_b64": b64("b")}], {})
+    assert tree(game)["Assets/Judgments/half 1x6.png"] == b"b"
+
+    # a chosen folder that is gone is not swapped for another Etterna
+    etterna.PLACES.append(game)
+    assert etterna.find(None) == game and etterna.find(os.path.join(root, "unplugged")) is None
+    etterna.PLACES.remove(game)
 
     # 7K on an Etterna that never had 7K keys or modifiers, nor a picked judgement
     put_bytes(xml, XML.replace("<DefaultModifiers>\n\t\t\t<dance>C800, Overhead, default</dance>\n\t\t</DefaultModifiers>",

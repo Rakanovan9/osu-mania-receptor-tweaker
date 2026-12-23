@@ -27,6 +27,9 @@ function fePlace({ v, keys }, noteHeight) {
 }
 const feWidth = job => saneWidth(parseFloat(fePlace(job, 64).ini.ColumnWidth));
 
+// Converts again even if nothing was picked anew: the files may have changed meanwhile
+const feForget = () => { FE.key = ''; };
+
 // The converter's result with its skin.ini: each of Etterna's values replaces the converter's line
 function feSkin(job, made) {
     const ini = new SkinIni(new TextEncoder().encode(`[General]\nName: ${job.name}\nVersion: 2.5\n\n${made.section}`));

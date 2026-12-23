@@ -255,7 +255,7 @@ class Api:
         folder = self._skins_folder()[0]
         return _cfg_values(folder, {
             "ManiaSpeed", "Width", "Height", "WidthFullscreen", "HeightFullscreen", "Fullscreen",
-            "ManiaLayouts4K", "ManiaLayoutSelected4K", "ManiaLayouts7K", "ManiaLayoutSelected7K"}) if folder else {}
+            "ManiaLayouts4K", "ManiaLayouts7K"}) if folder else {}
 
     def etterna_info(self):
         return etterna.info(etterna.find(self._etterna))
@@ -284,10 +284,8 @@ class Api:
         with self._lock:
             saved = _load_settings().get("judgement_hashes")
             ours = saved if isinstance(saved, list) else []
-            new = etterna.install(etterna.find(self._etterna), files, settings, ours)
-            if new:
-                _save_setting("judgement_hashes", (ours + new)[-50:])
-        return True
+            return etterna.install(etterna.find(self._etterna), files, settings, ours,
+                                   lambda new: new and _save_setting("judgement_hashes", (ours + new)[-50:]))
 
     def etterna_undo(self):
         with self._lock:

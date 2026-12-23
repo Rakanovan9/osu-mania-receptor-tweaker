@@ -187,3 +187,41 @@ test('an UpsideDown skin sends upscroll; with that row off Etterna\'s own direct
     assert.equal(call.settings.NoteFieldY, page.run(
         'toEtternaSettings({ ini: S.skin.ini.values(S.skin.ini.mania(4)), noteHeight: S.et.osu.lanes[0].noteH * 70 }, 4).values.NoteFieldY'));
 });
+
+test('an older read of Etterna never replaces a newer one or a folder chosen meanwhile', async () => {
+    const waiting = [];
+    const page = await open({ api: { choose_etterna_folder: async () => ({ ...INFO, folder: 'B' }) } });
+    page.run('(cfg) => { window.pywebview.api.osu_settings = cfg; }')(() => new Promise(done => waiting.push(done)));
+    const slow = page.run('readEtterna()');
+    await page.run('chooseEtterna()');
+    waiting.forEach(done => done({}));
+    await slow;
+    assert.equal(page.run('S.et.info.folder'), 'B');
+    assert.equal(page.run('S.et.cfg.ManiaSpeed'), '30');
+});
+
+test('undo works on both sides and without a skin; a failed read still offers to choose the folder', async () => {
+    const page = await open({ info: { can_undo: true, noteskins: { dance: [], kb7: [] } } });
+    const link = () => !page.run("$('btnEtUndo').classList.contains('hidden')");
+    assert.ok(link());
+    page.run("S.skin = null; setWay('from')");
+    assert.ok(link());
+    await page.run('undoEtterna()');
+    assert.equal(page.sent.undo, 1);
+    assert.ok(!link());
+
+    const broken = await open();
+    broken.run('(fail) => { S.et.info = null; window.pywebview.api.etterna_info = fail; }')(async () => { throw new Error('no'); });
+    await broken.run('readEtterna()');
+    assert.equal(broken.run("$('etNone').classList.contains('hidden')"), false);
+});
+
+test('it says when a noteskin is replaced, when 7K changes too, and why a setup is not possible', async () => {
+    const page = await open({ info: { noteskins: { dance: ['test_skin'], kb7: [] } } });
+    assert.equal(page.hint('notes'), 'Replaces the noteskin “Test_skin”');
+    assert.match(page.run("$('etNotes').innerHTML"), /one note size for all key modes: 7K changes too/);
+    const none = await open({ info: { theme: false, problem: 'there are several Etterna profiles' } });
+    assert.match(none.bar(), /There are several Etterna profiles\./);
+    assert.match(none.buttons(), /btn primary" disabled/);
+    assert.equal(none.hint('pos'), 'There are several Etterna profiles');
+});
