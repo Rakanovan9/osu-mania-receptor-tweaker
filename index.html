@@ -291,7 +291,8 @@
         #barText { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
         #barText b { display: block; color: var(--text); font-weight: 600; }
         #barText span { display: block; color: var(--muted); font-size: 13px; }
-        #barActions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
+        #barActions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: flex-end; }
+        #barActions .link { padding: 8px; }
         #apply { position: relative; }
         #apply > summary::after { content: " ▾"; }
         #applyList {
@@ -325,6 +326,28 @@
             z-index: 50;
         }
         #toast.show { opacity: 1; }
+
+        /* Backups dialog */
+        #backups { width: 600px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--text-body); line-height: 20px; }
+        #backups[open] { display: flex; flex-direction: column; gap: 16px; }
+        #backups::backdrop { background: rgba(0, 0, 0, 0.55); }
+        #backups h2 { margin: 0 0 4px; line-height: 24px; }
+        #bkName { color: var(--muted); overflow-wrap: anywhere; }
+        #bkList { max-height: 292px; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 4px 0 4px 4px; border: 1px solid var(--line-quiet); border-radius: var(--radius); }
+        #bkList::-webkit-scrollbar { width: 12px; }
+        #bkList::-webkit-scrollbar-thumb { background: var(--line) padding-box; border: solid transparent; border-width: 0 4px; border-radius: 6px; }
+        .bkrow { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 0 4px 0 12px; border-radius: var(--radius); }
+        .bkrow > span:first-child { min-width: 144px; }
+        .bkrow > span:nth-child(2) { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; }
+        .bkrow .link { padding: 8px; }
+        .bkrow.quiet > span { color: var(--muted-quiet); }
+        .bkrow.ask { flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; background: var(--line-quiet); }
+        .bkrow.ask b { display: block; color: var(--text); font-size: 14px; font-weight: 600; }
+        .bkrow.ask p { color: var(--muted); font-size: 13px; }
+        .bkrow.ask div { display: flex; justify-content: flex-end; gap: 12px; }
+        .bkfoot { display: flex; align-items: center; }
+        .bkfoot form { margin-left: auto; }
+        .bkfoot .link { padding: 8px 8px 8px 0; }
 
         @media (max-width: 899px) {
             .topbar { gap: 8px 16px; padding: 8px 16px; }
@@ -700,6 +723,19 @@
     </footer>
 
     <div id="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="backups" aria-labelledby="bkTitle">
+        <div>
+            <h2 id="bkTitle">Backups</h2>
+            <p id="bkName"></p>
+        </div>
+        <p id="bkMsg" role="status"></p>
+        <div id="bkList"></div>
+        <div class="bkfoot">
+            <button class="link" id="bkShow" onclick="showInFolder(BACKUP_DIR)">Show in folder</button>
+            <form method="dialog"><button class="btn">Close</button></form>
+        </div>
+    </dialog>
 
     <script>
         const $ = id => document.getElementById(id);
@@ -2385,11 +2421,11 @@
         function coverSkin() {
             return writeSkin(async sk => {
                 const keys = [...sk.targets].sort((a, b) => a - b);
-                const { dir } = await backupFiles(sk, [...coverRels(keys), 'skin.ini']);
+                await backupFiles(sk, [...coverRels(keys), 'skin.ini']);
                 const ini = new SkinIni(await sk.fs.read('skin.ini'));
                 for (const k of keys) for (const f of coverFor(ini, k)) await sk.fs.write(f.rel, await canvasBytes(f.canvas));
                 await sk.fs.write('skin.ini', ini.bytes());
-                return `Lane cover saved for ${modeNames(keys)} (${keys.map(k => coverStem(k) + '.png').join(', ')}). skin.ini is backed up in "${winPath(dir)}".`;
+                return [`Saved the lane cover for ${modeNames(keys)}`];
             });
         }
 
@@ -2619,7 +2655,11 @@
                     const b64 = await api.read_file(id, rel);
                     return b64 == null ? null : b64ToBytes(b64);
                 },
-                async write(rel, bytes) { await api.write_file(id, rel, bytesToB64(bytes)); }
+                async write(rel, bytes) { await api.write_file(id, rel, bytesToB64(bytes)); },
+                // Missing in an older desktop app
+                backups: api.list_backups && (() => api.list_backups(id)),
+                times: api.file_times && (rels => api.file_times(id, rels)),
+                show: api.show_in_folder && (rel => api.show_in_folder(id, rel || ''))
             };
         }
 
@@ -2654,6 +2694,49 @@
                     const w = await fh.createWritable();
                     await w.write(bytes);
                     await w.close();
+                },
+                // [{ dir, files }] of every backup folder, newest first
+                async backups() {
+                    const top = await find(root, BACKUP_DIR, 'directory');
+                    if (!top) return [];
+                    const inside = async (dir, at) => {
+                        const out = [];
+                        for await (const [n, h] of dir.entries()) {
+                            if (h.kind === 'directory') out.push(...await inside(h, `${at}${n}/`));
+                            else out.push(at + n);
+                        }
+                        return out;
+                    };
+                    const found = [];
+                    for await (const [name, h] of top.entries()) {
+                        // backupStamp(), then " (n)" for later saves in the same second
+                        const m = /^(\d{4}-\d\d-\d\d \d\d-\d\d-\d\d)(?: \((\d+)\))?$/.exec(name);
+                        if (!m || h.kind !== 'directory') continue;
+                        const files = await inside(h, '');
+                        if (files.length) found.push({ dir: `${BACKUP_DIR}/${name}`, files, at: m[1], n: +(m[2] || 1) });
+                    }
+                    found.sort((a, b) => b.at.localeCompare(a.at) || b.n - a.n);
+                    return found.map(({ dir, files }) => ({ dir, files }));
+                },
+                // { rel: last change, or null }. Each folder is listed once, however many files are asked about.
+                async times(rels) {
+                    const listings = new Map();
+                    const list = dir => {
+                        if (!listings.has(dir)) listings.set(dir, (async () => {
+                            const names = new Map();
+                            for await (const [n, h] of dir.entries()) names.set(`${h.kind}/${n.toLowerCase()}`, h);
+                            return names;
+                        })());
+                        return listings.get(dir);
+                    };
+                    const out = {};
+                    for (const rel of rels) {
+                        const p = parts(rel);
+                        let h = root;
+                        for (let i = 0; h && i < p.length; i++) h = (await list(h)).get(`${i < p.length - 1 ? 'directory' : 'file'}/${p[i].toLowerCase()}`);
+                        out[rel] = h ? (await h.getFile()).lastModified : null;
+                    }
+                    return out;
                 }
             };
         }
@@ -2691,6 +2774,7 @@
         }
 
         async function showSkin(fs) {
+            const times = await stampFiles(fs, new Map(), ['skin.ini']);
             const iniBytes = await fs.read('skin.ini');
             if (!iniBytes) return noSkinIni();
             if (S.skin?.busy) return; // a save started on the open skin meanwhile
@@ -2700,7 +2784,7 @@
             let last = 0;
             try { last = +localStorage.getItem('skinKeys') || 0; } catch { /* storage unavailable */ }
             const first = counts.includes(last) ? last : counts.includes(4) ? 4 : counts[0] || 4;
-            S.skin = { fs, name: fs.name, ini, keys: 0, targets: new Set([first]), cache: new Map(), msg: null, pending: null, plan: null, busy: false };
+            S.skin = { fs, name: fs.name, ini, keys: 0, targets: new Set([first]), cache: new Map(), times, stale: false, msg: null, pending: null, plan: null, busy: false };
             S.home = false;
             await loadSkinKeys(first);
         }
@@ -2719,11 +2803,39 @@
             }
         }
 
+        // Notes when files were last changed, before the page reads them, so a change made outside the
+        // app can be told later. times: lower-case rel -> time (null: no such file)
+        async function stampFiles(fs, times, rels) {
+            const want = [...new Set(rels.map(r => r.toLowerCase()))].filter(r => !times.has(r));
+            if (!fs.times || !want.length) return times;
+            try {
+                for (const [rel, t] of Object.entries(await fs.times(want))) times.set(rel, t);
+            } catch { /* a file without a time is just not watched */ }
+            return times;
+        }
+
+        // Files changed outside the app since the page read them. Nothing polls: coming back to the window asks.
+        async function checkDisk() {
+            const sk = S.skin;
+            if (!sk || sk.busy || sk.stale || !sk.times || !sk.fs.times) return;
+            const { times, keys } = sk;
+            const rels = ['skin.ini', ...sk.cache.keys()].filter(r => times.has(r));
+            let now;
+            try { now = await sk.fs.times(rels); } catch { return; }
+            // A save or reload meanwhile replaces sk.times: this answer is then out of date
+            if (S.skin !== sk || sk.busy || sk.times !== times || sk.keys !== keys) return;
+            if (!rels.some(r => now[r] !== times.get(r))) return;
+            sk.stale = true;
+            update();
+        }
+
         // Every receptor file of a key mode (unpressed and pressed, 1x and @2x). Files are read once and
         // shared between key modes that use the same image. colOf: the first column using each file.
         async function loadModeFiles(keys) {
             const sk = S.skin;
             const rec = skinReceptors(sk.ini, keys);
+            const named = rec.cols.flatMap(c => [...c.upAll, ...c.downAll]).flatMap(n => [`${n}.png`, `${n}@2x.png`]);
+            await stampFiles(sk.fs, sk.times ||= new Map(), ['skin.ini', ...named]);
             const list = [];
             const colOf = new Map();
             const load = async rel => {
@@ -2925,8 +3037,8 @@
         }
 
         // Copies the files that exist to a new backup folder and remembers them for Undo.
-        // Returns the folder and how many were copied.
         async function backupFiles(sk, rels) {
+            sk.wrote = rels; // what the save is about to write
             const stamp = `${BACKUP_DIR}/${backupStamp()}`;
             // Never reuse a folder: a second save in the same second would overwrite the first backup
             const used = async dir => {
@@ -2943,14 +3055,16 @@
                 saved.push(rel);
             }
             sk.undo = { dir, saved, added };
-            return { dir, n: saved.length };
         }
 
         async function rereadSkin(sk) {
+            const times = await stampFiles(sk.fs, new Map(), ['skin.ini']);
             const bytes = await sk.fs.read('skin.ini');
             if (!bytes) throw new Error('skin.ini is missing');
             sk.ini = new SkinIni(bytes);
             sk.cache = new Map();
+            sk.times = times;
+            sk.stale = false;
             await loadSkinKeys(sk.keys);
         }
 
@@ -2972,25 +3086,33 @@
         }
 
         // Runs a write into the skin with a busy flag, then rereads the skin so the page shows the result.
+        // The job returns the result's headline and, if the user must know more, a note.
         async function writeSkin(job, done = 'Saved into the skin.') {
             const sk = S.skin;
             if (!sk || sk.busy) return;
             sk.busy = true;
+            sk.wrote = [];
             update();
             try {
-                const text = await job(sk);
+                const [title, note = ''] = await job(sk);
                 await rereadSkin(sk);
-                sk.msg = { level: 'ok', text };
+                sk.msg = { level: 'ok', title, sub: `Reload the skin in osu! with Ctrl+Alt+Shift+S. The old files are backed up.${note}` };
                 showToast(done);
             } catch (e) {
+                // What it wrote before failing must not read as a change from outside
+                const times = new Map(sk.times);
+                sk.wrote.forEach(rel => times.delete(rel.toLowerCase()));
+                sk.times = await stampFiles(sk.fs, times, sk.wrote);
                 sk.msg = { level: 'err', text: `Could not write into the skin: ${e && e.message ? e.message : e}` };
             } finally {
                 sk.busy = false;
                 update();
+                if ($('backups').open) listBackups(); // the save added one
             }
         }
 
         const modeNames = list => list.map(k => `${k}K`).join(', ');
+        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
         const winPath = p => p.replace(/\//g, '\\');
 
         // The job for one receptor file: what convertSkin writes and the in-game preview draws. m: the key
@@ -3038,7 +3160,7 @@
                 if (!rendered.length) throw new Error('no receptor files found in the chosen key modes');
                 const keys = plan.modes.filter(m => m.u).map(m => m.keys);
                 const covers = S.cover.on ? coverRels(keys) : [];
-                const { dir } = await backupFiles(sk, [...rendered.map(x => x.rel), ...covers, 'skin.ini']);
+                await backupFiles(sk, [...rendered.map(x => x.rel), ...covers, 'skin.ini']);
                 for (const x of rendered) await sk.fs.write(x.rel, await canvasBytes(x.canvas));
                 if (S.skinIni || S.skinCenter || S.cover.on) {
                     const ini = new SkinIni(await sk.fs.read('skin.ini'));
@@ -3048,11 +3170,13 @@
                     }
                     await sk.fs.write('skin.ini', ini.bytes());
                 }
-                return `Tweaked ${rendered.length} files (${done.join('; ')}) to ${fmt(d.ncw)} / ${fmt(d.nhp)}.` +
-                    (S.skinIni ? ` skin.ini now has these values for ${modeNames(keys)}.` : '') +
-                    (S.skinCenter ? ` Playfield centered for ${S.aspect}.` : '') +
-                    (S.cover.on ? ' Lane cover saved.' : '') +
-                    ` The old files and skin.ini are in "${winPath(dir)}".` + (notes.length ? ` Note: ${notes.join('; ')}.` : '');
+                const skipped = plan.modes.filter(m => !m.u).map(m => m.keys);
+                return [`Tweaked ${plural(rendered.length, 'file')} in ${modeNames(keys)} to ${fmt(d.ncw)} / ${fmt(d.nhp)}` +
+                    (S.skinCenter ? `, centered for ${S.aspect}` : '') + (S.cover.on ? ', with a lane cover' : ''),
+                (S.skinIni ? '' : ' skin.ini keeps its ColumnWidth and HitPosition.') +
+                    (skipped.length ? ` No receptor files in ${modeNames(skipped)}: skipped.` : '') +
+                    (plan.sharedOut.length ? ` Images shared with ${modeNames(plan.sharedOut)} changed there too.` : '') +
+                    (notes.length ? ` Note: ${notes.join('; ')}.` : '')];
             });
         }
 
@@ -3079,50 +3203,154 @@
                     setModeIni(ini, m.keys, S.skinIni ? d.cw : null, S.skinIni ? d.hp : null, S.skinCenter);
                     if (S.cover.on) covers.push(...coverFor(ini, m.keys));
                 }
-                const { dir, n } = await backupFiles(sk, [...files.keys(), ...covers.map(f => f.rel), 'skin.ini']);
+                await backupFiles(sk, [...files.keys(), ...covers.map(f => f.rel), 'skin.ini']);
                 for (const [rel, o] of files) await sk.fs.write(rel, await canvasBytes(renderOutput(o)));
                 for (const f of covers) await sk.fs.write(f.rel, await canvasBytes(f.canvas));
                 await sk.fs.write('skin.ini', ini.bytes());
                 const keys = plan.modes.map(m => m.keys);
-                return `Saved ${files.size} files as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modeNames(keys)}` +
-                    (S.skinIni ? `, with ColumnWidth ${fmt(d.cw)} and HitPosition ${fmt(d.hp)}` : '') +
+                return [`Saved ${plural(files.size, 'file')} as the ${S.skinPressed ? 'pressed' : 'unpressed'} receptors of ${modeNames(keys)}` +
+                    (S.skinIni ? ` at ${fmt(d.cw)} / ${fmt(d.hp)}` : '') +
                     (S.skinCenter ? `, centered for ${S.aspect}` : '') +
-                    (S.cover.on ? ', with a lane cover' : '') +
-                    `. ${n > 1 ? 'skin.ini and the files that were replaced are' : 'skin.ini is'} backed up in "${winPath(dir)}".`;
+                    (S.cover.on ? ', with a lane cover' : '')];
             });
         }
 
         // Only centers the playfield of the chosen key modes (ColumnStart), with their current widths.
         function centerSkin() {
             return writeSkin(async sk => {
-                const { dir } = await backupFiles(sk, ['skin.ini']);
+                await backupFiles(sk, ['skin.ini']);
                 const ini = new SkinIni(await sk.fs.read('skin.ini'));
                 const keys = [...sk.targets].sort((a, b) => a - b);
                 const starts = keys.map(k => `${k}K ${ini.values(setModeIni(ini, k, null, null, true)).columnstart}`);
                 await sk.fs.write('skin.ini', ini.bytes());
-                return `Centered for ${S.aspect}: ColumnStart ${starts.join(', ')}. skin.ini is backed up in "${winPath(dir)}".`;
+                return [`Centered for ${S.aspect}: ColumnStart ${starts.join(', ')}`];
             });
         }
 
-        // Puts back, byte for byte, the files the last save replaced. The current ones are backed up first.
+        // Puts a backup folder's files back, byte for byte. Every copy is read before anything is
+        // written, and the current files are backed up first. keep: what Undo still points at if a write fails.
+        async function putBack(sk, dir, rels, keep) {
+            const old = [];
+            for (const rel of rels) {
+                const bytes = await sk.fs.read(`${dir}/${rel}`);
+                if (!bytes) throw new Error(`the backup of ${rel} is missing from "${winPath(dir)}", so nothing was changed`);
+                old.push([rel, bytes]);
+            }
+            await backupFiles(sk, rels);
+            if (keep) sk.undo = keep;
+            for (const [rel, bytes] of old) await sk.fs.write(rel, bytes);
+        }
+
+        // Puts back the files the last save replaced
         function undoSave() {
             return writeSkin(async sk => {
                 const last = sk.undo;
-                const old = [];
-                for (const rel of last.saved) {
-                    const bytes = await sk.fs.read(`${last.dir}/${rel}`);
-                    if (!bytes) throw new Error(`the backup of ${rel} is missing from "${winPath(last.dir)}", so nothing was changed`);
-                    old.push([rel, bytes]);
-                }
                 const left = []; // new in that save: the file API has no delete
                 for (const rel of last.added) if (await sk.fs.read(rel)) left.push(rel);
-                const { dir } = await backupFiles(sk, last.saved);
-                sk.undo = last; // if a write below fails, Undo can be tried again
-                for (const [rel, bytes] of old) await sk.fs.write(rel, bytes);
+                await putBack(sk, last.dir, last.saved, last); // Undo can be tried again
                 sk.undo = null;
-                return `Undid the last save: ${last.saved.length} ${last.saved.length > 1 ? 'files are' : 'file is'} back as before it. What was there until now is in "${winPath(dir)}".` +
-                    (left.length ? ` New in that save and left in place (delete by hand if the skin still shows them): ${left.join(', ')}.` : '');
+                return [`Undid the last save: ${plural(last.saved.length, 'file')} ${last.saved.length > 1 ? 'are' : 'is'} back`,
+                    left.length ? ` New in that save and left in place (delete by hand if the skin still shows them): ${left.join(', ')}.` : ''];
             }, 'Last save undone.');
+        }
+
+        // ---- Backups dialog ----
+
+        let bk = null; // what the open dialog shows
+
+        async function openBackups() {
+            const sk = S.skin;
+            if (!sk || $('backups').open) return;
+            bk = { sk, list: null, ask: -1, error: '' };
+            renderBackups();
+            $('backups').showModal();
+            await listBackups();
+        }
+
+        async function listBackups() {
+            const view = bk;
+            try {
+                if (!view.sk.fs.backups) throw new Error('this version of the app cannot list them');
+                view.list = await view.sk.fs.backups();
+                view.error = '';
+            } catch (e) {
+                view.error = `Could not read the backups: ${e && e.message ? e.message : e}`;
+            }
+            view.ask = -1;
+            if (bk === view) renderBackups();
+        }
+
+        // "22 Dec 2026, 21:35" from each folder's name. Seconds, and the " (n)", only on rows that would read alike.
+        function backupDates(list) {
+            const at = list.map(b => /(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)( \(\d+\))?$/.exec(b.dir));
+            const twin = (i, upTo) => [at[i - 1], at[i + 1]].some(x => x && x.slice(1, upTo).join() === at[i].slice(1, upTo).join());
+            const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+            return at.map((m, i) => {
+                if (!m) return list[i].dir.split('/').pop();
+                const [, y, mo, d, h, min, s, n = ''] = m;
+                return `${+d} ${months[mo - 1]} ${y}, ${h}:${min}${twin(i, 6) ? `:${s}` : ''}${twin(i, 7) ? n : ''}`;
+            });
+        }
+
+        // What a backup holds: "receptors" only when every file beside skin.ini is one (names: skin.ini's, lower-case)
+        function backupHolds(files, names) {
+            const rest = files.filter(f => f.toLowerCase() !== 'skin.ini');
+            if (!rest.length) return 'skin.ini only';
+            const receptor = f => /\.png$/i.test(f) && (names.has(f.replace(/(@2x)?\.png$/i, '').toLowerCase()) || /^mania-key[12s]d?(@2x)?\.png$/i.test(f));
+            return plural(rest.length, rest.every(receptor) ? 'receptor' : 'file') + (rest.length < files.length ? ' and skin.ini' : '');
+        }
+
+        function renderBackups() {
+            const { sk, list, ask, error } = bk;
+            const rows = !error && list?.length > 0;
+            $('bkName').textContent = sk.name;
+            $('bkMsg').textContent = error || (list ? 'No backups yet. The app makes one each time you save into this skin.' : 'Reading…');
+            show('bkMsg', !rows);
+            show('bkList', rows);
+            show('bkShow', rows && !!sk.fs.show);
+            const dates = rows ? backupDates(list) : [];
+            const names = new Set(sk.ini.keyCounts().flatMap(k => skinReceptors(sk.ini, k).cols.flatMap(c => [...c.upAll, ...c.downAll])).map(n => n.toLowerCase()));
+            // Folder and file names are untrusted: escaped, and the handlers get only a row's number
+            $('bkList').innerHTML = !rows ? '' : list.map((b, i) => {
+                const date = escapeHtml(dates[i]);
+                const count = plural(b.files.length, 'file');
+                if (i === ask) {
+                    return `<div class="bkrow ask"><p><b>Put back ${count} from ${date}?</b><span id="bkSafe">Your current files are backed up first, so you can undo this.</span></p>` +
+                        `<div><button class="btn" onclick="askRestore(-1)">Cancel</button>` +
+                        `<button class="btn primary"${sk.busy ? ' disabled' : ''} onclick="restoreBackup()" aria-describedby="bkSafe">Restore ${count}</button></div></div>`;
+                }
+                return `<div class="bkrow${ask < 0 ? '' : ' quiet'}"><span>${date}</span><span>${backupHolds(b.files, names)}</span>` +
+                    (ask < 0 ? `<button class="link" data-i="${i}"${sk.busy ? ' disabled' : ''} onclick="askRestore(${i})" aria-label="Restore the backup of ${date}">Restore</button>` : '') + '</div>';
+            }).join('');
+        }
+
+        // Asks in the row itself (i = -1: back to the list)
+        function askRestore(i) {
+            const was = bk.ask;
+            Object.assign(bk, { ask: i, askedAt: Date.now() });
+            renderBackups();
+            $('bkList').querySelector(i < 0 ? `[data-i="${was}"]` : '.primary')?.focus();
+        }
+
+        function restoreBackup() {
+            const { sk, list, ask, askedAt } = bk;
+            // Like confirmSkin, a double press must not confirm
+            if (sk !== S.skin || sk.busy || ask < 0 || Date.now() - askedAt < 600) return;
+            const { dir, files } = list[ask];
+            const when = backupDates(list)[ask];
+            $('backups').close();
+            S.home = false; // the result shows in the save bar
+            return writeSkin(async sk => {
+                await putBack(sk, dir, files);
+                if (!sk.undo.saved.length) sk.undo = null; // nothing was there to bring back
+                return [`Restored ${plural(files.length, 'file')} from ${when}`];
+            }, 'Backup restored.').then(keepFocus); // saving made the focused control inert
+        }
+
+        async function showInFolder(rel) {
+            let ok = false;
+            try { ok = await S.skin.fs.show(rel); } catch { /* the toast says it */ }
+            if (!ok) showToast('Could not open the folder.');
         }
 
         // The receptor thumbnails of the key mode, and the chosen file's 1x / @2x choice
@@ -3217,6 +3445,23 @@
             setHtml($('barText'), `<b>${escapeHtml(title)}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}`);
         }
 
+        // Files changed outside the app: only reloading is offered, so nothing saves over them
+        function barReload(sk) {
+            sk.pending = sk.plan = null;
+            show('apply', false);
+            setHtml($('confirm'), '');
+            barSay('The skin changed on disk', 'Reload it to work on the newest files.');
+            setHtml($('barActions'), `<button class="btn primary"${sk.busy ? ' disabled' : ''} onclick="reloadSkin()">Reload skin</button>`);
+        }
+
+        // What the last save, undo or restore did
+        function barDone(sk) {
+            barSay(sk.msg.title, sk.msg.sub);
+            setHtml($('barActions'), '<button class="link" onclick="clearResult()">Done</button>' +
+                (sk.fs.show ? '<button class="link" onclick="showInFolder()">Show in folder</button>' : '') +
+                (sk.undo ? `<button class="btn"${sk.busy ? ' disabled' : ''} onclick="undoSave()">Undo last save</button>` : ''));
+        }
+
         function renderBar(d, r) {
             const sk = S.skin;
             // A result stays up until something about the next save changes
@@ -3228,7 +3473,8 @@
             const toSkin = !!(sk && sk.rec) && S.mode !== 'restore';
             const busy = sk && sk.busy ? ' disabled' : '';
             const targets = sk ? [...sk.targets].sort((a, b) => a - b) : [];
-            const pending = toSkin && targets.length && sk.pending === S.mode && sk.plan && (S.mode === 'convert' || r);
+            const stale = !!(sk && sk.stale && sk.rec && (S.mode !== 'restore' || d.fromSkin)); // this tool works on the skin
+            const pending = !stale && toSkin && targets.length && sk.pending === S.mode && sk.plan && (S.mode === 'convert' || r);
             const msg = sk && sk.msg;
             const done = msg && msg.level === 'ok';
             const button = (label, call, extra = '') => `<button class="btn"${extra} onclick="${call}">${label}</button>`;
@@ -3239,6 +3485,7 @@
             $('barNote').className = msg && msg.level === 'err' ? 'err' : '';
             setHtml($('barNote'), escapeHtml(msg && msg.level === 'err' ? msg.text : ignored));
             setHtml($('confirm'), pending ? confirmText(d, r, targets) : '');
+            if (stale) return barReload(sk);
 
             show('apply', toSkin && !done);
             if (sk && sk.rec) {
@@ -3248,12 +3495,7 @@
                     `<input type="checkbox"${sk.targets.has(n) ? ' checked' : ''}${busy} onchange="toggleTarget(${n}, this.checked)"> ${n}K${counts.includes(n) ? '' : ' <span class="hint">+</span>'}</label>`).join(''));
             }
 
-            if (done) {
-                const [, title, sub] = /^(.*?\.) (.*)$/s.exec(msg.text) || [null, msg.text, ''];
-                barSay(title, sub);
-                setHtml($('barActions'), undo + button('Done', 'clearResult()'));
-                return;
-            }
+            if (done) return barDone(sk);
 
             if (!toSkin) {
                 const n = r ? r.outputs.length + (S.cover.on && S.mode !== 'restore' ? 2 : 0) : 0;
@@ -3337,7 +3579,12 @@
             const ready = !!(sk && sk.rec && ETTERNA_GAMES[sk.keys]);
             show('panel', ready);
             show('etBox', ready);
-            show('bar', ready && !onStart());
+            // A restore's result, or a change on disk, shows in the bar here too (in any key mode)
+            const made = JSON.stringify(['etterna', sk?.etName, S.et.down, S.et.swap]);
+            if (sk?.msg) sk.msg.at ??= made;
+            const msg = sk?.msg?.at === made ? sk.msg : null;
+            const inBar = !!(sk?.stale || msg);
+            show('bar', (ready || inBar) && !onStart());
             let message = '';
             if (!sk) {
                 message = '<h2>Etterna noteskins are made from a whole skin</h2><p class="muted">Open an osu! skin folder to turn its notes, holds and receptors into a noteskin. The skin itself is not changed.</p>' +
@@ -3349,23 +3596,28 @@
                     has.map(k => `<button class="btn" onclick="pickKeys(${k})">Show ${k}K</button>`).join(' ');
             }
             setHtml($('etMsg'), message);
-            if (!ready) return;
-
-            if (document.activeElement !== $('inEtName')) $('inEtName').value = sk.etName ?? sk.name;
-            $('chkEtDown').checked = S.et.down;
-            $('chkEtSwap').checked = S.et.swap;
-            show('swapRow', sk.keys === 4);
-            buildEtterna();
+            if (ready) {
+                if (document.activeElement !== $('inEtName')) $('inEtName').value = sk.etName ?? sk.name;
+                $('chkEtDown').checked = S.et.down;
+                $('chkEtSwap').checked = S.et.swap;
+                show('swapRow', sk.keys === 4);
+                buildEtterna();
+                setHtml($('etNotes'), (S.et.result?.notes || []).map(n => `<p>${escapeHtml(n)}</p>`).join(''));
+            } else if (!inBar) return;
             const { result, error } = S.et;
-            setHtml($('etNotes'), result ? result.notes.map(n => `<p>${escapeHtml(n)}</p>`).join('') : '');
 
             show('apply', false);
             setHtml($('confirm'), '');
             $('barNote').className = 'err';
-            setHtml($('barNote'), escapeHtml(error));
-            barSay(`Save “${result ? result.name : etName()}” as an Etterna noteskin for ${sk.keys}K`, 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.');
-            setHtml($('barActions'), `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveNoteskin()">Save noteskin</button>`);
-            drawEtterna();
+            setHtml($('barNote'), escapeHtml(msg?.level === 'err' ? msg.text : ready ? error : ''));
+            if (sk.stale) barReload(sk);
+            else if (msg?.level === 'ok') barDone(sk);
+            else {
+                barSay(ready ? `Save “${result ? result.name : etName()}” as an Etterna noteskin for ${sk.keys}K` : `No Etterna noteskin for ${sk.keys}K`,
+                    ready ? 'Extract the ZIP into Etterna’s main folder. Your osu! skin is not changed.' : '');
+                setHtml($('barActions'), ready ? `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveNoteskin()">Save noteskin</button>` : '');
+            }
+            if (ready) drawEtterna();
         }
 
         async function saveNoteskin() {
@@ -3679,6 +3931,10 @@
         $('inCoverColor').value = S.cover.color;
         $('inCoverColor').addEventListener('input', e => { S.cover.color = e.target.value; update(); });
         setupDropAndPaste();
+        // Coming back to the window: has anything changed the open skin meanwhile?
+        window.addEventListener('focus', checkDisk);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDisk(); });
+        $('backups').addEventListener('close', keepFocus);
 
         // Redraw previews whenever their boxes change size
         let redrawQueued = false;

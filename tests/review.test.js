@@ -44,7 +44,7 @@ test('the confirm button ignores a double-click and a held Enter', async () => {
 test('after a save there is a Done button next to Undo', async () => {
     const { run } = await setup();
     await run('convertSkin')();
-    assert.match(html(run, 'barActions'), /undoSave\(\).*clearResult\(\)/);
+    assert.match(html(run, 'barActions'), /clearResult\(\).*undoSave\(\)/);
 });
 
 test('a change to what was confirmed closes the confirmation', async () => {

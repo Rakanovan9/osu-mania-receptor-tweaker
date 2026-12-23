@@ -51,7 +51,7 @@ test('the save bar says what will be saved', async () => {
     await run('askSkin')('convert');
     assert.match(run("$('confirm').innerHTML"), /4K: 2 files from 70 \/ 432 \(skin\.ini\)/);
     await run('convertSkin')();
-    assert.match(text(), /^<b>Tweaked 2 files \(4K from 70 \/ 432\) to 80 \/ 400\./);
+    assert.match(text(), /^<b>Tweaked 2 files in 4K to 80 \/ 400<\/b><span>Reload the skin in osu!/);
     run('Object.assign(S.data.convert, { nhp: 410 }); update()');
     assert.match(text(), /Tweak 2 files/, 'a change brings the next save back');
 });

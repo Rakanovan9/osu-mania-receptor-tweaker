@@ -64,7 +64,7 @@ test('Undo after Make restores the replaced files and names the new ones it leav
     await run('undoSave')();
     ok(run);
     assert.deepEqual(changed(fs, before), []);
-    assert.match(run('S.skin.msg.text'), /left in place.*mania-stage-bottom-1k\.png/);
+    assert.match(run('S.skin.msg.sub'), /left in place.*mania-stage-bottom-1k\.png/);
     assert.ok(fs.store.has('mania-stage-bottom-1k.png'));
 });
 
