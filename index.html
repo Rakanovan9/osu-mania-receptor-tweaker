@@ -3805,8 +3805,8 @@
 
         setMode(S.mode);
 
-        // Installable / offline when served over http(s); file:// keeps working without it
-        if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        // Installable / offline when served over http(s); file:// keeps working without it (and so does the desktop app)
+        if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.chrome?.webview) {
             navigator.serviceWorker.register('sw.js').catch(() => {});
         }
     </script>
