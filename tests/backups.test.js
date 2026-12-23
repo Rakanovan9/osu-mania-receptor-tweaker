@@ -195,6 +195,44 @@ test('the page\'s own saves never read as changes on disk, outside changes do', 
     }
 });
 
+test('a file changed after the last check stops a save, before and after the confirmation', async () => {
+    const { root, run } = await setup();
+    run('Object.assign(S.data.convert, { ncw: 90, nhp: 420, ncwTyped: true }); update()');
+    const mine = await fakeImage(112, 189, 2, 2, 60, 60);
+    root.put('k.png', mine);
+    await run('askSkin')('convert');
+    assert.deepEqual([run('S.skin.stale'), run('S.skin.pending')], [true, null]);
+
+    await run('reloadSkin')();
+    await run('askSkin')('convert');
+    assert.equal(run('S.skin.pending'), 'convert');
+    run('globalThis.now = 5000');
+    root.put('k.png', mine);
+    const before = root.skin();
+    await run('confirmSkin')();
+    assert.equal(run('S.skin.stale'), true);
+    assert.deepEqual(root.skin(), before);
+});
+
+test('nothing is written while another skin is being read', async () => {
+    const { root, run } = await setup();
+    const before = root.skin();
+    run('S.reading = true; update()');
+    assert.equal(run('$("panel").inert'), true);
+    await run('centerSkin')();
+    await run('askSkin')('convert');
+    assert.deepEqual(root.skin(), before);
+    assert.equal(run('S.skin.pending'), null);
+});
+
+test('To Etterna notices a changed note image', async () => {
+    const { root, run } = await setup({ 'skin.ini': INI + '[Mania]\r\nKeys: 4\r\n' });
+    await assert.rejects(run('etternaSkin')(run('S.skin'), 4), /No 4K note images/);
+    assert.equal(await stale(run), false);
+    root.put('Mania-note1.png', 'x');
+    assert.equal(await stale(run), true);
+});
+
 test('a check that overlaps a save is ignored', async () => {
     const { root, run, tweak } = await setup();
     const fs = run('S.skin.fs');
@@ -233,8 +271,11 @@ test('the dialog says what each backup holds, and tells two of one minute apart'
     assert.match(html(run, 'bkList'), /Put back 3 files from 22 Dec 2026, 21:35:10\?.*Restore 3 files/);
     assert.equal(html(run, 'bkList').match(/bkrow quiet/g).length, 3);
     assert.doesNotMatch(html(run, 'bkList'), /askRestore\(\d\)/);
+    assert.doesNotMatch(html(run, 'bkList'), /from later saves/);
     run('S.skin.busy = true; renderBackups()');
     assert.match(html(run, 'bkList'), /primary" disabled/);
+    run('askRestore(2)');
+    assert.match(html(run, 'bkList'), /2 files from later saves are not in this backup and will stay as now\./);
 });
 
 test('an empty or unreadable list says so', async () => {

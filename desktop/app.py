@@ -176,10 +176,19 @@ class Api:
             return base64.b64encode(f.read()).decode()
 
     def write_file(self, skin, rel, data_b64):
-        path = self._path(skin, rel)
+        data = base64.b64decode(data_b64)
+        path = os.path.realpath(self._path(skin, rel))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as f:
-            f.write(base64.b64decode(data_b64))
+        # Written beside it first: a full disk must not leave half a file, in the skin or in a backup
+        part = path + ".part"
+        try:
+            with open(part, "wb") as f:
+                f.write(data)
+            os.replace(part, path)
+        except OSError:
+            if os.path.exists(part):
+                os.remove(part)
+            raise
         return True
 
     def list_backups(self, skin):

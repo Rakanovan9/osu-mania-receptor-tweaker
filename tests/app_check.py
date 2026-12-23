@@ -68,6 +68,18 @@ with tempfile.TemporaryDirectory() as root:
     assert api.read_file(b["id"], "k.png") is None
     assert api.read_file(b["id"], "../a/k.png") is None
     assert api.read_file(b["id"], "Q:/k.png") is None
+    # A write that fails (here: a full disk) keeps the old file and leaves nothing behind
+    def full(*args):
+        raise OSError("disk full")
+    keep, os.replace = os.replace, full
+    try:
+        api.write_file(a["id"], "k.png", base64.b64encode(b"new").decode())
+        raise SystemExit("the failed write went unnoticed")
+    except OSError:
+        pass
+    os.replace = keep
+    assert api.read_file(a["id"], "k.png") == data
+    assert sorted(os.listdir(os.path.join(root, "a"))) == ["k.png", "skin.ini"]
     # A network path in a skin.ini is refused without contacting the server
     real, asked = os.path.realpath, []
     os.path.realpath = lambda p, **k: asked.append(str(p)) or real(p, **k)

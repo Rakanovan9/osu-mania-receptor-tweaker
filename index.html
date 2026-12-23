@@ -450,7 +450,7 @@
                         </div>
                     </div>
                     <div class="menuacts">
-                        <button class="link hidden" id="menuGrant" onclick="closeMenu(true); grantSkins()">Open your skins</button>
+                        <button class="link hidden" id="menuGrant" onclick="closeMenu(true); grantSkins().then(openMenu)">Open your skins</button>
                         <button class="link hidden" id="menuChoose" onclick="closeMenu(true); chooseFolder()">Choose skins folder</button>
                         <button class="link" id="menuOther" onclick="closeMenu(true); openSkin()">Open a skin from another place…</button>
                         <button class="link" id="menuBackups" onclick="closeMenu(true); openBackups()">Backups…</button>
@@ -1944,7 +1944,7 @@
             const name = S.reading ? 'Reading the skin…' : sk ? sk.name : '';
             if ($('skinName').textContent !== name) $('skinName').textContent = $('skinName').title = name; // live region
             // Nothing can be edited while a save runs, or it would write a mix of old and new values
-            ['panel', 'tabs', 'stage'].forEach(id => { $(id).inert = !!sk?.busy; });
+            ['panel', 'tabs', 'stage'].forEach(id => { $(id).inert = !!(sk?.busy || S.reading); });
             show('selSkinKeys', !!sk);
             if (typeof renderSkins === 'function') renderSkins(); // skins.js loads after the first update
             if (!sk) return;
@@ -2933,7 +2933,7 @@
             const sk = S.skin;
             if (!sk || sk.busy || sk.stale || !sk.times || !sk.fs.times) return;
             const { times, keys } = sk;
-            const rels = ['skin.ini', ...sk.cache.keys()].filter(r => times.has(r));
+            const rels = [...times.keys()];
             let now;
             try { now = await sk.fs.times(rels); } catch { return; }
             // A save or reload meanwhile replaces sk.times: this answer is then out of date
@@ -3088,9 +3088,15 @@
             return { kind, modes, sharedOut };
         }
 
+        // Looks at the disk right before a save: an editor may have written a file since the window got focus
+        async function onNewestFiles(sk) {
+            await checkDisk();
+            return S.skin === sk && !sk.stale && !sk.busy && !S.reading;
+        }
+
         async function askSkin(kind) {
             const sk = S.skin;
-            if (!sk.targets.size) return;
+            if (!sk.targets.size || !await onNewestFiles(sk)) return;
             sk.busy = true;
             sk.msg = null;
             update();
@@ -3102,13 +3108,16 @@
             } finally {
                 sk.busy = false;
                 update();
+                if ($('backups').open) listBackups(); // its buttons were off
             }
         }
 
         // The confirm button appears where the first one was: a double-click must not press both
-        function confirmSkin() {
-            if (!S.skin?.pending || Date.now() - S.skin.askedAt < 600) return;
-            return S.skin.pending === 'convert' ? convertSkin() : makeSkin();
+        async function confirmSkin() {
+            const sk = S.skin;
+            if (!sk?.pending || Date.now() - sk.askedAt < 600) return;
+            if (!await onNewestFiles(sk) || !sk.pending) return;
+            return sk.pending === 'convert' ? convertSkin() : makeSkin();
         }
 
         function cancelSkin() {
@@ -3190,6 +3199,7 @@
             } finally {
                 sk.busy = false;
                 update();
+                if ($('backups').open) listBackups(); // its buttons were off
             }
         }
 
@@ -3197,7 +3207,7 @@
         // The job returns the result's headline and, if the user must know more, a note.
         async function writeSkin(job, done = 'Saved into the skin.') {
             const sk = S.skin;
-            if (!sk || sk.busy) return;
+            if (!sk || sk.busy || S.reading) return;
             sk.busy = true;
             sk.wrote = [];
             update();
@@ -3368,7 +3378,7 @@
 
         async function openBackups() {
             const sk = S.skin;
-            if (!sk || $('backups').open) return;
+            if (!sk || S.reading || $('backups').open) return;
             bk = { sk, list: null, ask: -1, error: '' };
             renderBackups();
             $('backups').showModal();
@@ -3423,7 +3433,10 @@
                 const date = escapeHtml(dates[i]);
                 const count = plural(b.files.length, 'file');
                 if (i === ask) {
-                    return `<div class="bkrow ask"><p><b>Put back ${count} from ${date}?</b><span id="bkSafe">Your current files are backed up first, so you can undo this.</span></p>` +
+                    const has = new Set(b.files.map(f => f.toLowerCase()));
+                    const later = new Set(list.slice(0, i).flatMap(x => x.files.map(f => f.toLowerCase())).filter(f => !has.has(f))).size;
+                    const stay = later ? ` ${plural(later, 'file')} from later saves ${later > 1 ? 'are' : 'is'} not in this backup and will stay as now.` : '';
+                    return `<div class="bkrow ask"><p><b>Put back ${count} from ${date}?</b><span id="bkSafe">Your current files are backed up first, so you can undo this.${stay}</span></p>` +
                         `<div><button class="btn" onclick="askRestore(-1)">Cancel</button>` +
                         `<button class="btn primary"${sk.busy ? ' disabled' : ''} onclick="restoreBackup()" aria-describedby="bkSafe">Restore ${count}</button></div></div>`;
                 }

@@ -296,9 +296,12 @@ async function etternaSkin(sk, keys, opts = {}) {
     const said = new Map(); // message → lanes it applies to
     const say = (lane, text) => said.set(text, [...(said.get(text) || []), lane]);
     const cache = new Map();
+    // Every file it looks for is also watched for changes made outside the app
+    const times = sk.times || new Map();
+    const fs = { read: async rel => { await stampFiles(sk.fs, times, [rel]); return sk.fs.read(rel); } };
     const image = async (name, frames = true) => {
         const key = `${frames} ${name.toLowerCase()}`;
-        if (!cache.has(key)) cache.set(key, await etternaImage(sk.fs, name, frames));
+        if (!cache.has(key)) cache.set(key, await etternaImage(fs, name, frames));
         return cache.get(key);
     };
     const usable = e => e && !e.broken ? e : null;
