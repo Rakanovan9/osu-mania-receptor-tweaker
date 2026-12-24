@@ -2,6 +2,7 @@
 gives the page a native "Save as" dialog and skin folder access through window.pywebview.api."""
 
 import base64
+import ctypes
 import json
 import os
 import re
@@ -306,7 +307,25 @@ class Api:
         return path
 
 
+WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"  # Microsoft's own small installer
+
+
+def _webview2_ready():
+    """Without WebView2 pywebview falls back to Internet Explorer, which shows the page broken: ask for it instead."""
+    from webview.platforms import winforms
+    if winforms.renderer != "mshtml":
+        return True
+    if ctypes.windll.user32.MessageBoxW(
+            None, "Receptor Fixer needs Microsoft Edge WebView2, which is free and missing on this PC.\n\n"
+            "Download it from Microsoft now? Run the downloaded file, then open Receptor Fixer again.",
+            APP_TITLE, 0x34) == 6:  # yes/no with a warning sign; 6: yes
+        os.startfile(WEBVIEW2)
+    return False
+
+
 def main():
+    if not _webview2_ready():
+        return
     webview.create_window(
         APP_TITLE,
         url=os.path.join(web_root(), "index.html"),

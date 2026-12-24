@@ -75,7 +75,7 @@ Pick a noteskin and a note colour (osu! can't color notes by beat), then **Save 
 
 ## Run
 
-Download `Receptor Fixer.exe` from this repo's Releases and open it. No install needed. Windows 10 / 11 only.
+Download `Receptor Fixer.exe` from this repo's Releases and open it. No install needed. Windows 10 / 11 only. It uses Microsoft Edge WebView2, which most PCs already have; if yours does not, the app offers the download.
 
 **Where skins are found:** the folder you chose, else the one next to the installed osu! (stable), else `%LOCALAPPDATA%\osu!\Skins`. osu!(lazer) has no skin folders. From osu!'s settings file the app reads only the skin in use, the scroll speed, the screen size and the 4K / 7K keys. That file can hold your login, so nothing else is kept from it and it is never changed.
 

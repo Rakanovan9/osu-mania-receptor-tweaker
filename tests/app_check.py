@@ -484,4 +484,17 @@ with tempfile.TemporaryDirectory() as root:
     assert real_running(sys.base_prefix) is True and real_running(game) is False
     with open(os.path.join(root, "osu!", "osu!.tester.cfg"), encoding="utf-8") as f:
         assert f.read() == CFG
+
+# without WebView2: a question instead of a window Internet Explorer shows broken
+winforms = types.SimpleNamespace(renderer="mshtml")
+sys.modules["webview.platforms"] = types.SimpleNamespace(winforms=winforms)
+asked, opened = [], []
+app.os.startfile = opened.append
+for answer in (6, 7):  # yes, no
+    app.ctypes = types.SimpleNamespace(windll=types.SimpleNamespace(user32=types.SimpleNamespace(
+        MessageBoxW=lambda *a: asked.append(a) or answer)))
+    app.main()  # returns without a window
+assert len(asked) == 2 and opened == [app.WEBVIEW2]
+winforms.renderer = "edgechromium"
+assert app._webview2_ready() and len(asked) == 2
 print("ok")
