@@ -225,3 +225,79 @@ test('it says when a noteskin is replaced, when 7K changes too, and why a setup 
     assert.match(none.buttons(), /btn primary" disabled/);
     assert.equal(none.hint('pos'), 'There are several Etterna profiles');
 });
+
+test('the preview draws a lane cover on both sides, scales Etterna\'s with lane size, and updates the note text', async () => {
+    const record = page => {
+        const calls = [];
+        page.run('(calls) => { const cv = $("cvEtterna"); cv.getContext = () => { let depth = 0; const own = { save() { depth++; calls.push({ op: "save", depth }); }, restore() { calls.push({ op: "restore", depth }); depth--; }, clip() { calls.push({ op: "clip", depth }); }, moveTo() { calls.push({ op: "hit", depth }); }, drawImage(img, x, y, w, h) { calls.push({ op: "img", depth, img, x, y, w, h }); } }; return new Proxy(own, { get: (t, k) => t[k] ?? (() => ({ addColorStop() {} })), set: () => true }); }; }')(calls);
+        return calls;
+    };
+
+    const page = await open();
+    const calls = record(page);
+    const noteText = () => page.run("$('etNotes').innerHTML");
+
+    // Without cover (missing or null): nothing throws and the note text keeps "stage images"
+    page.run('delete S.et.result.cover; delete S.et.osu.cover; update();');
+    const missing = calls.filter(c => c.op === 'img').length;
+    assert.match(noteText(), /Hit lighting, stage images and sounds are not carried over\./);
+
+    calls.length = 0;
+    page.run('S.et.result.cover = null; S.et.osu.cover = null; update();');
+    assert.equal(calls.filter(c => c.op === 'img').length, missing);
+    assert.match(noteText(), /Hit lighting, stage images and sounds are not carried over\./);
+
+    // Put distinct fake covers on both sides (osu! and Etterna share result when not upscroll/swapped, so make separate refs)
+    calls.length = 0;
+    page.run(`
+        S.et.osu = { ...S.et.result, cover: { canvas: { id: 'osu-cover', width: 200, height: 100 }, w: 200, h: 100 } };
+        S.et.result = { ...S.et.result, cover: { canvas: { id: 'et-cover', width: 200, height: 100 }, w: 200, h: 100 } };
+        update();
+    `);
+    assert.match(noteText(), /Hit lighting, other stage images and sounds are not carried over\./);
+
+    const osuIdx = calls.findIndex(c => c.op === 'img' && c.img.id === 'osu-cover');
+    const etIdx = calls.findIndex(c => c.op === 'img' && c.img.id === 'et-cover');
+    assert.ok(osuIdx >= 0 && etIdx >= 0, 'both covers are drawn');
+    const osuCall = calls[osuIdx], etCall = calls[etIdx];
+    assert.equal(osuCall.depth, 1, 'osu! cover is inside the field clip');
+    assert.equal(etCall.depth, 1, 'Etterna cover is inside the field clip');
+    // Drawn after notes/receptors and before the hit line (osu!) / restore (Etterna)
+    const osuRestore = calls.findIndex((c, i) => i > osuIdx && c.op === 'restore' && c.depth === 1);
+    const osuHit = calls.findIndex((c, i) => i > osuIdx && c.op === 'hit' && c.depth === 1);
+    assert.ok(osuHit > osuIdx && osuRestore > osuHit, 'osu! cover is before hit line and restore');
+    const etRestore = calls.findIndex((c, i) => i > etIdx && c.op === 'restore' && c.depth === 1);
+    assert.equal(calls.slice(etIdx + 1, etRestore).filter(c => c.op === 'img').length, 0, 'Etterna cover is last inside clip');
+    // Equal sizes and positions: same size, same bottom edge
+    assert.ok(Math.abs(osuCall.w / osuCall.h - 2) < 1e-6, 'not stretched');
+    assert.ok(Math.abs(osuCall.w - etCall.w) < 1e-6);
+    assert.ok(Math.abs((osuCall.y + osuCall.h) - (etCall.y + etCall.h)) < 1e-6);
+
+    // Notes off: osu! side still shows its cover, Etterna side does not
+    calls.length = 0;
+    await page.set('S.et.on.notes = false');
+    assert.ok(calls.some(c => c.op === 'img' && c.img.id === 'osu-cover'));
+    assert.ok(!calls.some(c => c.op === 'img' && c.img.id === 'et-cover'));
+
+    // Position off (Etterna keeps NOW.ReceptorSize = 120): Etterna cover scales by eff / values around receptor center
+    calls.length = 0;
+    await page.set('S.et.on.notes = true; S.et.on.pos = false');
+    const scaled = calls.find(c => c.op === 'img' && c.img.id === 'et-cover');
+    const base = calls.find(c => c.op === 'img' && c.img.id === 'osu-cover');
+    const s = page.run('etPlan().eff.ReceptorSize / etPlan().values.ReceptorSize');
+    assert.notEqual(s, 1);
+    assert.ok(Math.abs(scaled.w / base.w - s) < 1e-6);
+    assert.ok(Math.abs(scaled.h / base.h - s) < 1e-6);
+
+    // Upscroll with equal sizes and positions: both covers share the same bottom edge
+    const up = await open({ ini: 'UpsideDown: 1\n' });
+    const upCalls = record(up);
+    up.run(`
+        S.et.osu = { ...S.et.osu, cover: { canvas: { id: 'osu-cover', width: 200, height: 100 }, w: 200, h: 100 } };
+        S.et.result = { ...S.et.result, cover: { canvas: { id: 'et-cover', width: 200, height: 100 }, w: 200, h: 100 } };
+        update();
+    `);
+    const upOsu = upCalls.find(c => c.op === 'img' && c.img.id === 'osu-cover');
+    const upEt = upCalls.find(c => c.op === 'img' && c.img.id === 'et-cover');
+    assert.ok(Math.abs((upOsu.y + upOsu.h) - (upEt.y + upEt.h)) < 1e-6);
+});
