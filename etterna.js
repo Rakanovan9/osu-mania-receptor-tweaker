@@ -66,8 +66,12 @@ return Def.ActorFrame {
 // The explosion is the one layer Etterna draws after the notes that also follows a theme's column size and
 // spacing (its "Ovceptor" does not). It is not told about key presses, so the normal receptor passes them on.
 // shortcut: Etterna's Dark option does not hide this layer; upgrade if someone plays with it.
-const ETTERNA_OVER_LUA = etternaReceptorLua('["OsuPress" .. sButton .. "MessageCommand"]', '["OsuLift" .. sButton .. "MessageCommand"]',
-    ',\n\tLoadActor(NOTESKIN:GetPath(sButton, "Explosion"))');
+const etternaOverLua = (over, cover = '') => {
+    const more = '\tLoadActor(NOTESKIN:GetPath(sButton, "Explosion"))' + cover;
+    return over ? etternaReceptorLua('["OsuPress" .. sButton .. "MessageCommand"]', '["OsuLift" .. sButton .. "MessageCommand"]', `,\n${more}`)
+        : `local sButton = Var "Button"\n\nreturn Def.ActorFrame {\n${more}\n}\n`;
+};
+const ETTERNA_OVER_LUA = etternaOverLua(true);
 
 const ETTERNA_UNDER_LUA = `local sButton = Var "Button"
 
@@ -351,6 +355,19 @@ async function etternaSkin(sk, keys, opts = {}) {
     const units = img => img.H / img.W * scaleWidth;
     const noteUnits = lanes.map(l => units(l.note || anyNote)).sort((a, b) => a - b)[keys >> 1];
     const over = v.keysundernotes !== '1';
+    const stage = await image(v.stagebottom || 'mania-stage-bottom');
+    const stageImg = usable(stage);
+    const noCover = up || v.upsidedown === '1';
+    let cover = null, coverNote = null;
+    if (stage && stage.broken) coverNote = 'The lane cover (stage-bottom image) is not a readable PNG.';
+    else if (stageImg && stageImg.ab) {
+        if (noCover) coverNote = 'The lane cover (stage-bottom image) is not carried over for upscroll.';
+        else {
+            const scale = coverScale(stageImg.tier);
+            cover = { canvas: stageImg.canvas, w: stageImg.W / scale, h: stageImg.H / scale };
+            if (stageImg.animated) coverNote = 'The lane cover (stage-bottom image) is animated: only the first frame is used.';
+        }
+    }
 
     const out = lanes.map(l => {
         const name = l.button;
@@ -441,12 +458,23 @@ async function etternaSkin(sk, keys, opts = {}) {
                 (l.stretched ? 'UseStretchHolds=1\n' : '');
         }
     }
+    const avg = list => list.reduce((a, b) => a + b, 0) / list.length;
+    const r3 = x => Math.round(x * 1000) / 1000 || 0;
+    const coverLua = cover ? (() => {
+        const z = Math.round(100 * avg(widths) / 64) / 100;
+        const gap = avg(iniNumbers(v.columnspacing, keys - 1, 0));
+        const center = hp - noteUnits / 2;
+        return `,\n\tDef.Sprite {\n\t\tCondition = sButton == "${game.lanes[keys - 1]}",\n` +
+            `\t\tTexture = NOTESKIN:GetPath("Fallback", "Cover"),\n` +
+            `\t\tInitCommand = function(self) self:zoomto(${r3(cover.w / z)}, ${r3(cover.h / z)}):xy(${r3(-((keys - 1) / 2 * (64 * z + gap)) / z)}, ${r3((480 - cover.h / 2 - center) / z)}) end\n\t}`;
+    })() : '';
     const files = [
         { path: `${dir}metrics.ini`, text: metrics },
-        { path: `${dir}NoteSkin.lua`, text: etternaLua(over) },
+        { path: `${dir}NoteSkin.lua`, text: etternaLua(over || !!cover) },
         { path: `${dir}Fallback Receptor.lua`, text: over ? ETTERNA_UNDER_LUA : etternaReceptorLua('PressCommand', 'LiftCommand') }
     ];
-    if (over) files.push({ path: `${dir}Fallback Over Receptor.lua`, text: ETTERNA_OVER_LUA });
+    if (over || cover) files.push({ path: `${dir}Fallback Over Receptor.lua`, text: cover ? etternaOverLua(over, coverLua) : ETTERNA_OVER_LUA });
+    if (cover) files.push({ path: `${dir}Fallback Cover.png`, canvas: cover.canvas });
     for (const l of out) {
         for (const [element, part] of [['Tap Note', 'note'], ['Hold Head', 'head'], ['Hold Body', 'body'], ['Hold Tail', 'tail'], ['Hold Bottomcap', 'cap'],
             ['Go Receptor', 'receptor'], ['Pressed Receptor', 'pressed']]) {
@@ -460,9 +488,10 @@ async function etternaSkin(sk, keys, opts = {}) {
     });
     if (swap) notes.push('Down shows osu!\'s lane 3 and Up shows lane 2.');
     if (up && !turned) notes.push('Hold bodies and tails are drawn for upscroll. Notes and receptors are not mirrored.');
+    if (coverNote) notes.push(coverNote);
     notes.push('Mines use Etterna\'s own.');
 
-    return { game: game.game, name, files, notes, lanes: out, over };
+    return { game: game.game, name, files, notes, lanes: out, over, cover };
 }
 
 // The name is only in the paths, so changing it needs no new build
