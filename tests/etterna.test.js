@@ -264,6 +264,7 @@ test('a see-through hold gets no bright line where Etterna draws the end over th
         const cap = image(await convert(files, 4, { name: 'x', upscroll }), 'Left Hold Bottomcap');
         assert.deepStrictEqual([0, 1].map(y => alpha(cap, 64, y) > 100), [upscroll, upscroll]);
         assert.ok(alpha(cap, 64, 2) > 150);
+        if (!upscroll) assert.ok(alpha(cap, 64, 0) === 0 && Math.abs(alpha(cap, 64, 1) - 63) < 5, 'the second row stays in part');
     }
 });
 
@@ -445,6 +446,15 @@ test('stage-bottom lane cover: geometry matches the real game example', async ()
     assert.ok(Math.abs(x - -95.3) < 0.4, `x=${x}`);
     assert.ok(Math.abs(y - -226.6) < 0.2, `y=${y}`);
     assert.ok(lua.indexOf('LoadActor(NOTESKIN:GetPath(sButton, "Explosion"))') < lua.indexOf('Fallback", "Cover"'));
+});
+
+test('stage-bottom lane cover: 7K hangs on the last lane, and an absurd spacing stays a number', async () => {
+    const at = lua => lua.match(/== "(\w+)"[^]*:xy\(([^,]+), /).slice(1);
+    const over = async (ini, keys) => file(await convert(await skin(ini, { 'mania-stage-bottom.png': await png(380, 576), 'mania-noteS.png': await png(64, 64) }), keys), 'Fallback Over Receptor.lua').text;
+    const seven = '[Mania]\nKeys: 7\nColumnWidth: 64\nHitPosition: 430\n';
+    assert.deepStrictEqual(at(await over(seven, 7)), ['Key7', '-192']);
+    assert.deepStrictEqual(at(await over(seven + 'ColumnSpacing: 10\n', 7)), ['Key7', '-222']);
+    assert.ok(Number.isFinite(+at(await over(INI4 + 'ColumnSpacing: 1e308\n', 4))[1]));
 });
 
 test('stage-bottom lane cover: @2x counts half, StageBottom name wins, animation and broken images note cleanly', async () => {

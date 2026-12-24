@@ -3915,7 +3915,7 @@
             if (ready) drawEtterna();
         }
 
-        function renderEtternaPanel({ why, on, osu, values, notes }) {
+        function renderEtternaPanel({ why, on, osu, values, eff, notes }) {
             const sk = S.skin, now = etNow(), size = `${osu.Width}×${osu.Height}`;
             const current = (now.Keys || []).some(Boolean) ? now.Keys.map(k => k ? etKeyLabel(k) : '–').join(' ') : '';
             const names = String(osu.keys || '').split(' ').filter(Boolean);
@@ -3939,6 +3939,8 @@
             // The converters' notes that matter for the switches that are on
             const good = [`Hit lighting, ${S.et.result?.cover ? 'other ' : ''}stage images and sounds are not carried over.`,
                 ...(on.notes && S.et.result?.notes || []),
+                ...(on.notes && S.et.result?.cover && Math.abs(etCoverGap(values, eff)) > 0.01
+                    ? ['The lane cover sits off-center with Etterna’s own lane spacing: turn on “Position and size”.'] : []),
                 ...(on.pos && now.ReceptorSize && now.ReceptorSize !== values.ReceptorSize
                     ? [`Etterna has one note size for all key modes: ${sk.keys === 4 ? 7 : 4}K changes too, and so does how fast its notes look.`] : []),
                 ...(on.judge && S.et.judge?.notes || []),
@@ -4049,6 +4051,9 @@
             return { judge: v.JudgmentY + 240, combo: v.ComboY + 240 - half - comboLift(half), ink: half * 2 };
         }
 
+        // How much wider Etterna's lane spacing will be than the one the noteskin's lane cover is placed for
+        const etCoverGap = (values, eff) => (eff.NoteFieldSpacing ?? values.NoteFieldSpacing) - values.NoteFieldSpacing;
+
         // The open skin in osu!mania (left) next to what Etterna will show (right)
         function drawEtterna() {
             if (S.et.way === 'from') return drawFromEtterna();
@@ -4061,7 +4066,7 @@
             }
             const { values, eff, on } = etPlan();
             const res = S.et.result, art = S.et.osu;
-            const widths = sk.rec.widths, hp = sk.rec.hp, n = sk.keys;
+            const widths = sk.rec.widths, hp = Math.min(480, Math.max(240, sk.rec.hp)), n = sk.keys; // osu!'s own limits
             const total = widths.reduce((a, b) => a + b, 0);
             const lane = eff.ReceptorSize * 0.64; // Etterna's lanes are all alike
             const f = fieldLayout($('cvEtterna'), [total, lane * n], 480, JUDGE_STRIP);
@@ -4161,7 +4166,9 @@
                 const half = res.lanes[0].noteH * widths[0] / 2;
                 const c = eff.Reverse ? hp - half : 480 - hp + half;
                 const s = eff.ReceptorSize / values.ReceptorSize;
-                drawCover(res.cover, f.lefts[1], lane * n * unit, at + (480 - c) * s, s);
+                // It hangs on the last lane, so it moves along with Etterna's own spacing
+                const aside = (n - 1) / 2 * etCoverGap(values, eff) * eff.ReceptorSize / 100;
+                drawCover(res.cover, f.lefts[1] + aside * unit, lane * n * unit, at + (480 - c) * s, s);
                 ctx.restore();
             }
 

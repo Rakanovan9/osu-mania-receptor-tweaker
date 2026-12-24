@@ -462,7 +462,7 @@ async function etternaSkin(sk, keys, opts = {}) {
     const r3 = x => Math.round(x * 1000) / 1000 || 0;
     const coverLua = cover ? (() => {
         const z = Math.round(100 * avg(widths) / 64) / 100;
-        const gap = avg(iniNumbers(v.columnspacing, keys - 1, 0));
+        const gap = avg(iniNumbers(v.columnspacing, keys - 1, 0).map(g => Math.min(2000, Math.max(-2000, g))));
         const center = hp - noteUnits / 2;
         return `,\n\tDef.Sprite {\n\t\tCondition = sButton == "${game.lanes[keys - 1]}",\n` +
             `\t\tTexture = NOTESKIN:GetPath("Fallback", "Cover"),\n` +

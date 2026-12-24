@@ -8,7 +8,7 @@ const CFG = {
     ManiaLayouts4K: 'Z C OemComma OemQuestion'
 };
 const NOW = {
-    keyCount: 4, DisplayWidth: 1024, DisplayHeight: 768, ReceptorSize: 120, ComboLabel: true, NoteFieldX: 0, NoteFieldY: 0,
+    keyCount: 4, DisplayWidth: 1024, DisplayHeight: 768, ReceptorSize: 120, ComboLabel: true, NoteFieldX: 0, NoteFieldY: 0, NoteFieldSpacing: 0,
     JudgmentX: 0, JudgmentY: -40, ComboX: 30, ComboY: -12, ComboZoom: 0.6, Reverse: true, Keys: ['z', 'x', 'comma', 'period']
 };
 const INFO = { found: true, running: false, theme: true, can_undo: false, values: { 4: NOW } };
@@ -300,4 +300,22 @@ test('the preview draws a lane cover on both sides, scales Etterna\'s with lane 
     const upOsu = upCalls.find(c => c.op === 'img' && c.img.id === 'osu-cover');
     const upEt = upCalls.find(c => c.op === 'img' && c.img.id === 'et-cover');
     assert.ok(Math.abs((upOsu.y + upOsu.h) - (upEt.y + upEt.h)) < 1e-6);
+});
+
+test('the combo number follows the skin\'s digits, in the settings and the preview', async () => {
+    // 60 px of art in a 100 px digit, ending 40 px below its middle: 37.5 and 25 units at 1x
+    const page = await open({ ini: 'ComboPosition: 200\n', images: { 'score-0.png': await fakeImage(40, 100, 0, 30, 40, 90) } });
+    const { ComboY } = (await page.install()).settings;
+    assert.ok(Math.abs(ComboY - (200 - 240 + 25 + 0.5 + 18.75 / 7.385)) < 0.02, String(ComboY));
+    const { combo, ink } = page.run('etSpots(etPlan().eff)');
+    assert.ok(Math.abs(combo + ink / 2 - 225) < 0.1, `ends at ${combo + ink / 2}`);
+});
+
+test('a lane cover and Etterna\'s own lane spacing: a note, and the preview shows it off-center', async () => {
+    const page = await open({ ini: 'ColumnSpacing: 7\n', images: { 'mania-stage-bottom.png': await fakeImage(300, 480, 0, 0, 300, 100) } });
+    const note = () => /lane cover sits off-center/.test(page.run("$('etNotes').innerHTML"));
+    const gap = () => page.run('(p => etCoverGap(p.values, p.eff))(etPlan())');
+    assert.deepEqual([note(), gap()], [false, 0]);
+    await page.set('S.et.on.pos = false');
+    assert.ok(note() && gap() < -6);
 });

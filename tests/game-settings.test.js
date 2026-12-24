@@ -36,6 +36,9 @@ test('osu! to Etterna: the measured case', () => {
 test('lanes beside the middle take the judgement and combo along', () => {
     const { values: v } = call('toEtternaSettings', { ...REAL, ini: { ...REAL.ini, columnstart: '276.67' } }, 4);
     assert.deepStrictEqual([v.NoteFieldX, v.JudgmentX, v.ComboX], [-10, -10, 14]);
+    // Rebirth's lanes, not its judgement, sit half a gap to the left
+    const { values: g } = call('toEtternaSettings', { ...REAL, ini: { ...REAL.ini, columnspacing: '10', columnstart: '271.67' } }, 4);
+    assert.deepStrictEqual([g.NoteFieldX, g.JudgmentX, g.ComboX], [5, 0, 24]);
 });
 
 test('defaults, gaps, upscroll, 7K and keys without an Etterna name', () => {
