@@ -50,19 +50,19 @@ function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false,
 
     const hp = Math.min(480, Math.max(240, num('HitPosition', INI_DEFAULTS.HitPosition))); // osu!'s own limits
     // Rebirth's columns sit half a gap to the left when there is an even number of them
-    const centre = num('ColumnStart', OSU_MANIA_DEFAULTS.ColumnStart) + (sum(widths) + sum(spacing)) / 2;
+    const centre = num('ColumnStart', OSU_MANIA_DEFAULTS.ColumnStart) + (sum(widths) + sum(spacing)) / 2 - 240 * aspect; // from the screen's
     const half = comboInk == null ? 7 : comboInk / 2;
     const values = {
         keyCount: keys,
         ReceptorSize: size,
         ComboLabel: false,
-        NoteFieldX: roundTo(centre - 240 * aspect + (keys % 2 ? 0 : gap / 2)),
+        NoteFieldX: roundTo(centre + (keys % 2 ? 0 : gap / 2)),
         // positive is down, and the theme does not scale it by the receptor size
         NoteFieldY: roundTo(upscroll ? 480 - hp + noteHeight / 2 - 76 : hp - noteHeight / 2 - 404),
         NoteFieldSpacing: roundTo(gap / z, 3),
-        JudgmentX: 0,
+        JudgmentX: roundTo(centre), // osu! keeps both over the lanes
         JudgmentY: roundTo(num('ScorePosition', OSU_MANIA_DEFAULTS.ScorePosition) - 240),
-        ComboX: 24,
+        ComboX: roundTo(24 + centre),
         ComboY: roundTo(num('ComboPosition', OSU_MANIA_DEFAULTS.ComboPosition) - 240 + half - 0.5), // bottom edge
         Reverse: !upscroll
     };

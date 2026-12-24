@@ -223,14 +223,14 @@ test('a long body gives a tile whose ends meet', async () => {
 });
 
 // A body image: clear rows, then a narrow end, then straight down to the bottom
-async function bodyImage(W, H, clear, straight) {
+async function bodyImage(W, H, clear, straight, a = 255) {
     const c = run('document').createElement('canvas');
     c.width = W;
     c.height = H;
     const { data } = c.getContext('2d').getImageData(0, 0, W, H);
     for (let y = clear; y < H; y++) {
         const x = y < straight ? W / 4 : 0;
-        data.fill(255, (y * W + x) * 4, (y * W + W - x) * 4);
+        for (let i = y * W + x; i < y * W + W - x; i++) data.set([255, 255, 255, a], i * 4);
     }
     return new Uint8Array(await (await new Promise(done => c.toBlob(done))).arrayBuffer());
 }
@@ -255,6 +255,15 @@ test('percy bodies: the clear rows shorten the hold and the end becomes the bott
     // Repeated from the head, or stretched, osu! does not show the top of the image at its own size
     for (const style of ['NoteBodyStyle: 2', 'NoteBodyStyle: 0', 'NoteBodyStyle: 1\nNoteBodyStyle0: 0']) {
         assert.strictEqual(await offset({ 'skin.ini': INI4 + style + '\n' }), 0, style);
+    }
+});
+
+test('a see-through hold gets no bright line where Etterna draws the end over the body', async () => {
+    const files = await skin(INI4, { 'mania-note1L.png': await bodyImage(64, 1000, 10, 30, 180), 'mania-note1T.png': await png(1, 1) });
+    for (const upscroll of [false, true]) {
+        const cap = image(await convert(files, 4, { name: 'x', upscroll }), 'Left Hold Bottomcap');
+        assert.deepStrictEqual([0, 1].map(y => alpha(cap, 64, y) > 100), [upscroll, upscroll]);
+        assert.ok(alpha(cap, 64, 2) > 150);
     }
 });
 

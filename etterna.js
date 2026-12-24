@@ -242,10 +242,16 @@ function etternaEnd(img) {
 
 // The rows between those as Etterna's Bottomcap, which it draws past the body's end. Head side first, like
 // the body tile.
-function etternaCap(img, { clear, rows }, h) {
+function etternaCap(img, { clear, rows }, h, up) {
     if (rows === clear) return etternaCanvas(2);
     const data = etternaRows(img, clear, rows - clear, h);
     etternaFlip(data);
+    // Downscroll draws the cap 1 unit (2 px here) over the body: a bright line on a see-through hold. The second
+    // row stays in part, as the graphics card blends rows and a clear one leaves a dark line instead.
+    if (!up) for (let i = 3, row = ETTERNA_W * 4; i < row; i += 4) {
+        data.data[i] = 0;
+        data.data[i + row] *= (data.data[i + row] / 255) ** 3;
+    }
     // Clear rows up to a power of two: the graphics card adds them anyway, but Etterna leaves noise in those,
     // which showed as a line on short holds
     return etternaCanvas(2 ** Math.ceil(Math.log2(h)), data);
@@ -382,7 +388,7 @@ async function etternaSkin(sk, keys, opts = {}) {
         // up, so an end that fades over more than a lane is squeezed into one.
         const endPx = Math.round((end.rows - end.clear) * k);
         const capPx = end.rows > end.clear ? Math.min(ETTERNA_W, Math.max(1, endPx)) : 0;
-        const cap = etternaCap(body, end, capPx);
+        const cap = etternaCap(body, end, capPx, up);
         const hidden = (end.clear * k + capPx) / 2;
         if (end.clear) say(name, 'percy hold body: holds look shorter by its clear rows, as in osu!.');
         if (endPx > capPx) say(name, 'the hold\'s end fades over more than one lane; it is squeezed into one.');

@@ -33,6 +33,11 @@ test('osu! to Etterna: the measured case', () => {
     assert.deepStrictEqual(v.Keys, ['z', 'c', 'comma', '/']);
 });
 
+test('lanes beside the middle take the judgement and combo along', () => {
+    const { values: v } = call('toEtternaSettings', { ...REAL, ini: { ...REAL.ini, columnstart: '276.67' } }, 4);
+    assert.deepStrictEqual([v.NoteFieldX, v.JudgmentX, v.ComboX], [-10, -10, 14]);
+});
+
 test('defaults, gaps, upscroll, 7K and keys without an Etterna name', () => {
     const bare = call('toEtternaSettings', { ini: {}, noteHeight: 30, osu: {} }, 4);
     assert.strictEqual(bare.values.ReceptorSize, 47);
