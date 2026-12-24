@@ -4098,7 +4098,8 @@
                     ctx.restore();
                 };
                 strip(last.body, from, to, last.stretched ? to - from : undefined);
-                strip(last.cap, to, to + last.cap.height * k);
+                const lap = dir === -1 ? 2 * k : 0; // as in Etterna, see etternaCap
+                strip(last.cap, to - lap, to - lap + last.cap.height * k);
                 stamp(last.tail, x, head + dir * length, w);
                 stamp(last.head, x, head, w);
             };
