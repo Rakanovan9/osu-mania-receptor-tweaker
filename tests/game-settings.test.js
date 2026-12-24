@@ -10,7 +10,7 @@ const call = (name, ...args) => JSON.parse(JSON.stringify(run(name)(...args)));
 // a real setup, measured in the game
 const REAL = {
     ini: { columnwidth: '70,70,70,70', columnstart: '286.67', hitposition: '460', scoreposition: '165', comboposition: '135' },
-    noteHeight: 71.77, comboInk: 14, upscroll: false,
+    noteHeight: 71.77, comboInk: 14, comboBottom: 6.88, upscroll: false,
     osu: { ManiaSpeed: '30', Width: '1600', Height: '900', keys: 'Z C OemComma OemQuestion' }
 };
 const near = (got, want, within, what) => assert.ok(Math.abs(got - want) <= within, `${what}: ${got}, not ${want}`);
@@ -25,7 +25,7 @@ test('osu! to Etterna: the measured case', () => {
     assert.strictEqual(v.JudgmentY, -75);
     assert.strictEqual(v.JudgmentX, 0);
     assert.strictEqual(v.ComboX, 24);
-    near(v.ComboY, -98.5, 0.01, 'ComboY');
+    near(v.ComboY, -96.67, 0.01, 'ComboY'); // its number then ends where osu!'s did, at 135 + 6.88
     near(v.ComboZoom, 0.84, 0.005, 'ComboZoom');
     assert.strictEqual(v.ComboLabel, false);
     assert.strictEqual(v.Reverse, true);
@@ -44,7 +44,7 @@ test('defaults, gaps, upscroll, 7K and keys without an Etterna name', () => {
     near(bare.values.NoteFieldX, 136 + 60 - 240 * 16 / 9, 0.01, 'NoteFieldX');
     near(bare.values.NoteFieldY, 402 - 15 - 404, 0.01, 'NoteFieldY');
     assert.strictEqual(bare.values.JudgmentY, 60);
-    near(bare.values.ComboY, 111 - 240 + 7 - 0.5, 0.01, 'ComboY');
+    near(bare.values.ComboY, 111 - 240 + 7 + 0.5 + 0.95, 0.01, 'ComboY');
     for (const absent of ['ComboZoom', 'CMod', 'Keys', 'DisplayWidth']) assert.ok(!(absent in bare.values), absent);
     assert.strictEqual(bare.notes.length, 3);
 
@@ -66,7 +66,7 @@ test('there and back again', () => {
         for (const keys of [4, 7]) {
             const ini = { columnwidth: '70', columnstart: '200', columnspacing: '6', hitposition: '430', scoreposition: '200', comboposition: '150' };
             const osu = { ...REAL.osu, keys: keys === 4 ? 'D F J K' : 'S D F Space J K L' };
-            const there = call('toEtternaSettings', { ...REAL, ini, osu, upscroll }, keys).values;
+            const there = call('toEtternaSettings', { ...REAL, comboBottom: 7, ini, osu, upscroll }, keys).values;
             const back = call('toOsuSettings', there, REAL.noteHeight, keys);
             assert.deepStrictEqual(back.notes, []);
             assert.strictEqual(back.values.upscroll, upscroll);
@@ -82,7 +82,7 @@ test('there and back again', () => {
             near(parseFloat(got.ScorePosition), 200, 0.02, 'ScorePosition');
             near(parseFloat(got.ComboPosition), 150, 0.05, 'ComboPosition');
             const lower = Object.fromEntries(Object.entries(got).map(([k, v]) => [k.toLowerCase(), v]));
-            const again = call('toEtternaSettings', { ...REAL, ini: lower, osu: back.values.osu, upscroll }, keys).values;
+            const again = call('toEtternaSettings', { ...REAL, comboBottom: 7, ini: lower, osu: back.values.osu, upscroll }, keys).values;
             for (const [name, value] of Object.entries(there)) {
                 if (typeof value === 'number') near(again[name], value, 0.05, name);
                 else assert.deepStrictEqual(again[name], value, name);

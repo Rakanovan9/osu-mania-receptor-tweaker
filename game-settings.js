@@ -25,11 +25,14 @@ const ETTERNA_KEY_NAMES = {
 
 const roundTo = (v, decimals = 2) => Math.round(v * 10 ** decimals) / 10 ** decimals;
 
-// ini: a [Mania] section as SkinIni.values() gives it. noteHeight and comboInk (combo digit height, or null)
-// in skin.ini units. osu: { ManiaSpeed, Width, Height, keys: "Z C OemComma OemQuestion" }, strings or numbers.
+// Rebirth's combo number ends this far above ComboY; it grows with the number. half: half a digit's height. Measured.
+const comboLift = half => 0.5 + half / 7.385;
+
+// ini: a [Mania] section as SkinIni.values() gives it. noteHeight, comboInk (combo digit height, or null) and
+// comboBottom (from the middle of the digit's image to the end of its art) in skin.ini units. osu: { ManiaSpeed, Width, Height, keys: "Z C OemComma OemQuestion" }, strings or numbers.
 // receptorSize: the size Etterna will draw at, for the speed, if the returned ReceptorSize is not applied.
 // Returns { values: what etterna_install takes (without NoteSkin and Judgment), notes }.
-function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false, osu = {}, receptorSize }, keys) {
+function toEtternaSettings({ ini, noteHeight, comboInk = null, comboBottom, upscroll = false, osu = {}, receptorSize }, keys) {
     const notes = [];
     const num = (name, def) => {
         const n = parseFloat(ini[name.toLowerCase()]);
@@ -63,7 +66,7 @@ function toEtternaSettings({ ini, noteHeight, comboInk = null, upscroll = false,
         JudgmentX: roundTo(centre), // osu! keeps both over the lanes
         JudgmentY: roundTo(num('ScorePosition', OSU_MANIA_DEFAULTS.ScorePosition) - 240),
         ComboX: roundTo(24 + centre),
-        ComboY: roundTo(num('ComboPosition', OSU_MANIA_DEFAULTS.ComboPosition) - 240 + half - 0.5), // bottom edge
+        ComboY: roundTo(num('ComboPosition', OSU_MANIA_DEFAULTS.ComboPosition) - 240 + (comboBottom ?? half) + comboLift(half)),
         Reverse: !upscroll
     };
     if (comboInk != null) values.ComboZoom = roundTo((comboInk / 14.77 + 0.1) / 1.25, 3);
@@ -103,7 +106,7 @@ function toOsuSettings(v, noteHeight, keys) {
     put('HitPosition', upscroll ? 480 + noteHeight / 2 - 76 - v.NoteFieldY : v.NoteFieldY + 404 + noteHeight / 2);
     put('ColumnSpacing', gap, keys - 1);
     put('ScorePosition', v.JudgmentY + 240);
-    put('ComboPosition', v.ComboY + 240 - half + 0.5);
+    put('ComboPosition', v.ComboY + 240 - half - comboLift(half));
 
     const osu = {};
     if (v.DisplayWidth && v.DisplayHeight) Object.assign(osu, { Width: v.DisplayWidth, Height: v.DisplayHeight });

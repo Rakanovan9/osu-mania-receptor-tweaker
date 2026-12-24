@@ -3759,7 +3759,7 @@
             const { result, judge, combo } = S.et;
             const widths = sk.rec.widths;
             const { values, notes } = toEtternaSettings({
-                ini: etIni(), upscroll: etUpscroll(on), comboInk: combo,
+                ini: etIni(), upscroll: etUpscroll(on), comboInk: combo?.ink, comboBottom: combo?.bottom,
                 noteHeight: S.et.osu ? S.et.osu.lanes[0].noteH * widths[0] : widths[0],
                 // Positions fit the screen and note size Etterna will have
                 osu: on.screen ? osu : { ...osu, Width: now.DisplayWidth, Height: now.DisplayHeight },
@@ -3811,12 +3811,14 @@
             update();
         }
 
-        // Height of the combo digits' visible art in skin.ini units, or null
+        // The combo digits' visible art in skin.ini units, or null: its height, and where it ends below the image's middle,
+        // which osu! puts on ComboPosition
         async function comboInk(fs, ini) {
             const fonts = ini.sections().find(s => s[0].toLowerCase() === 'fonts');
             const prefix = (fonts && ini.values(fonts.slice(1)).comboprefix) || 'score';
             const img = await etternaImage(fs, `${prefix}-0`, false);
-            return img?.ab ? (img.ab.bottom - img.ab.top) / (img.tier === '2x' ? M2X : M1X) : null;
+            const k = img?.tier === '2x' ? M2X : M1X;
+            return img?.ab ? { ink: (img.ab.bottom - img.ab.top) / k, bottom: (img.ab.bottom - img.H / 2) / k } : null;
         }
 
         // What Etterna and osu! are set to now. Read again on every visit: both games can change it, or start and close.
@@ -4044,7 +4046,7 @@
         // Where the judgement and the combo are centred and how tall a combo digit is, in osu! units
         function etSpots(v) {
             const half = v.ComboZoom === undefined ? 7 : Math.max(0, v.ComboZoom * 1.25 - 0.1) * 14.77 / 2;
-            return { judge: v.JudgmentY + 240, combo: v.ComboY + 240 - half + 0.5, ink: half * 2 };
+            return { judge: v.JudgmentY + 240, combo: v.ComboY + 240 - half - comboLift(half), ink: half * 2 };
         }
 
         // The open skin in osu!mania (left) next to what Etterna will show (right)
