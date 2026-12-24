@@ -426,3 +426,107 @@ test('the ZIP holds every file under NoteSkins', async () => {
     assert.deepStrictEqual(Array.from(zipped, f => f[0]), Array.from(res.files, f => f.path));
     assert.ok(zipped.every(f => f[1] > 0));
 });
+
+test('stage-bottom lane cover: geometry matches the real game example', async () => {
+    const ini = '[General]\nVersion: 2.5\n[Mania]\nKeys: 4\nColumnWidth: 65.5,65.5,65.5,65.5\nColumnSpacing: -0.5,-0.5,-0.5\nHitPosition: 455\n';
+    const files = await skin(ini, { 'mania-stage-bottom.png': await png(380, 576) });
+    for (const k of ['1', '2']) files[`mania-note${k}.png`] = await png(150, 146);
+    const res = await convert(files);
+    assert.ok(res.cover);
+    assert.deepStrictEqual([res.cover.w, res.cover.h], [380, 576]);
+    assert.strictEqual(res.cover.canvas, file(res, 'Fallback Cover.png').canvas);
+    const lua = file(res, 'Fallback Over Receptor.lua').text;
+    const match = lua.match(/Condition = sButton == "(\w+)",\s+Texture = NOTESKIN:GetPath\("Fallback", "Cover"\),\s+InitCommand = function\(self\) self:zoomto\(([^,]+), ([^)]+)\):xy\(([^,]+), ([^)]+)\) end/);
+    assert.ok(match, lua);
+    assert.strictEqual(match[1], 'Right');
+    const [w, h, x, y] = match.slice(2).map(Number);
+    assert.strictEqual(w, 372.549);
+    assert.strictEqual(h, 564.706);
+    assert.ok(Math.abs(x - -95.3) < 0.4, `x=${x}`);
+    assert.ok(Math.abs(y - -226.6) < 0.2, `y=${y}`);
+    assert.ok(lua.indexOf('LoadActor(NOTESKIN:GetPath(sButton, "Explosion"))') < lua.indexOf('Fallback", "Cover"'));
+});
+
+test('stage-bottom lane cover: @2x counts half, StageBottom name wins, animation and broken images note cleanly', async () => {
+    const twice = await convert(await skin(INI4, { 'mania-stage-bottom@2x.png': await png(760, 1152), 'mania-stage-bottom.png': await png(100, 100) }));
+    assert.deepStrictEqual([twice.cover.w, twice.cover.h], [380, 576]);
+    assert.deepStrictEqual([twice.cover.canvas.width, twice.cover.canvas.height], [760, 1152]);
+
+    const named = await convert(await skin(INI4 + 'StageBottom: my-cover\n', {
+        'mania-stage-bottom.png': await png(100, 100), 'my-cover.png': await png(200, 300)
+    }));
+    assert.deepStrictEqual([named.cover.w, named.cover.h], [200, 300]);
+    const namedLua = file(named, 'Fallback Over Receptor.lua').text;
+    assert.ok(!namedLua.includes('my-cover'));
+
+    const anim = await convert(await skin(INI4, { 'mania-stage-bottom-0.png': await png(200, 300), 'mania-stage-bottom-1.png': await png(200, 400) }));
+    assert.deepStrictEqual([anim.cover.w, anim.cover.h], [200, 300]);
+    assert.ok(anim.notes.some(n => n.includes('stage-bottom') && n.includes('first frame')));
+
+    const broken = await convert(await skin(INI4, { 'mania-stage-bottom.png': new Uint8Array([1, 2, 3]) }));
+    assert.strictEqual(broken.cover, null);
+    assert.ok(!file(broken, 'Fallback Cover.png'));
+    assert.ok(broken.notes.some(n => n.includes('stage-bottom') && n.includes('not a readable PNG')));
+});
+
+test('stage-bottom lane cover: absent or blank leaves no cover file or Lua', async () => {
+    for (const extra of [{}, { 'mania-stage-bottom.png': await png(1, 1) }, { 'mania-stage-bottom.png': await png(200, 300, 0, 0, 0, 0) }]) {
+        const res = await convert(await skin(INI4, extra));
+        assert.strictEqual(res.cover, null);
+        assert.ok(!file(res, 'Fallback Cover.png'));
+        for (const f of res.files.filter(f => f.path.endsWith('.lua'))) assert.ok(!f.text.includes('Cover'), f.path);
+    }
+    const under = await convert(await skin(INI4 + 'KeysUnderNotes: 1\n'));
+    assert.strictEqual(under.cover, null);
+    assert.ok(!file(under, 'Fallback Over Receptor.lua'));
+    assert.ok(!file(under, 'NoteSkin.lua').text.includes('sElement == "Explosion"'));
+});
+
+test('stage-bottom lane cover: KeysUnderNotes 1 keeps its own receptor and adds the minimal overlay', async () => {
+    const res = await convert(await skin(INI4 + 'KeysUnderNotes: 1\n', { 'mania-stage-bottom.png': await png(256, 400) }));
+    assert.ok(!res.over && res.cover);
+    assert.ok(file(res, 'Fallback Cover.png'));
+    assert.ok(file(res, 'NoteSkin.lua').text.includes('return "", "Fallback Over Receptor"'));
+    assert.match(file(res, 'Fallback Receptor.lua').text, /"Pressed Receptor"\),\s+InitCommand = .*\s+PressCommand = /);
+    const over = file(res, 'Fallback Over Receptor.lua').text;
+    assert.ok(!over.includes('Go Receptor') && !over.includes('Pressed Receptor'));
+    assert.match(over, /LoadActor\(NOTESKIN:GetPath\(sButton, "Explosion"\)\),\s+Def\.Sprite \{/);
+});
+
+test('stage-bottom lane cover: upscroll and UpsideDown skip it with a note', async () => {
+    const files = await skin(INI4, { 'mania-stage-bottom.png': await png(256, 400) });
+    for (const [f, opts] of [[files, { name: 'x', upscroll: true }], [{ ...files, 'skin.ini': INI4 + 'UpsideDown: 1\n' }, { name: 'x' }]]) {
+        const res = await convert(f, 4, opts);
+        assert.strictEqual(res.cover, null);
+        assert.ok(!file(res, 'Fallback Cover.png'));
+        assert.ok(!file(res, 'Fallback Over Receptor.lua').text.includes('Cover'));
+        assert.ok(res.notes.includes('The lane cover (stage-bottom image) is not carried over for upscroll.'));
+    }
+    const blank = await convert(await skin(INI4, { 'mania-stage-bottom.png': await png(1, 1) }), 4, { name: 'x', upscroll: true });
+    assert.strictEqual(blank.cover, null);
+    assert.ok(!blank.notes.some(n => n.includes('stage-bottom')));
+});
+
+test('stage-bottom lane cover: 7K targets Key7 and noteskinToOsu still reads our noteskin back', async () => {
+    const res = await convert(await skin('[General]\nVersion: 2.5\n[Mania]\nKeys: 7\nColumnWidth: 64,64,64,64,64,64,64\nHitPosition: 400\n', {
+        'mania-stage-bottom.png': await png(448, 300)
+    }), 7);
+    assert.match(file(res, 'Fallback Over Receptor.lua').text, /Condition = sButton == "Key7"/);
+
+    // Converting our own 4K noteskin with a cover back to osu! must not break
+    const withCover = await convert(await skin(INI4, { 'mania-stage-bottom.png': await png(256, 400) }));
+    const entries = await Promise.all(withCover.files.map(async f => [
+        f.path.replace(/^NoteSkins\//, ''),
+        f.canvas ? new Uint8Array(await (await new Promise(done => f.canvas.toBlob(done))).arrayBuffer()) : new TextEncoder().encode(f.text)
+    ]));
+    entries.push(['common/common/_blank.png', await png(2, 2, 0, 0, 0, 0)]);
+    entries.push(['common/common/Fallback Hold Tail Active.redir', new TextEncoder().encode('_blank')]);
+    const src = {
+        list: async folder => entries.map(([p]) => p).filter(p => p.toLowerCase().startsWith(`${folder.toLowerCase()}/`))
+            .map(p => p.slice(folder.length + 1)).filter(n => !n.includes('/')),
+        read: async path => entries.find(([p]) => p.toLowerCase() === path.toLowerCase())?.[1] ?? null
+    };
+    const back = await run('noteskinToOsu')(src, 'dance', 'My_skin');
+    assert.strictEqual(back.keys, 4);
+    assert.ok(back.files.length > 0);
+});

@@ -56,7 +56,7 @@ Fix osu!mania receptor images for any `ColumnWidth` and `HitPosition`.
 
 ## Etterna
 
-Works with Etterna's default theme (Rebirth), for 4K and 7K. Hit lighting, stage images, the combo font and sounds are not converted.
+Works with Etterna's default theme (Rebirth), for 4K and 7K. The stage-bottom image (lane cover) is carried over for downscroll. Other stage images, hit lighting, the combo font and sounds are not converted.
 
 ### osu! → Etterna
 
