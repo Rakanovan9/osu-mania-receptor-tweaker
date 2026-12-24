@@ -3937,7 +3937,7 @@
                 $(`hintEt-${row}`).textContent = why[row] || hint;
             }
             // The converters' notes that matter for the switches that are on
-            const good = ['Hit lighting, stage images and sounds are not carried over.',
+            const good = [`Hit lighting, ${S.et.result?.cover ? 'other ' : ''}stage images and sounds are not carried over.`,
                 ...(on.notes && S.et.result?.notes || []),
                 ...(on.pos && now.ReceptorSize && now.ReceptorSize !== values.ReceptorSize
                     ? [`Etterna has one note size for all key modes: ${sk.keys === 4 ? 7 : 4}K changes too, and so does how fast its notes look.`] : []),
@@ -4109,6 +4109,11 @@
                 ctx.rect(x, Y(f.top), w, Y(480) - Y(f.top));
                 ctx.clip();
             };
+            const drawCover = (cover, x, w, bottom = 480, s = 1) => {
+                if (!cover) return;
+                const cw = cover.w * s * unit, ch = cover.h * s * unit;
+                ctx.drawImage(cover.canvas, x + (w - cw) / 2, Y(bottom) - ch, cw, ch);
+            };
 
             // Notes and receptors as Etterna draws them, the receptors' centers at `at`
             const etternaArt = (xs, px, at, down, art) => {
@@ -4139,6 +4144,7 @@
                 ];
                 for (const draw of art.over ? layers : layers.reverse()) draw();
             }
+            drawCover(art?.cover, f.lefts[0], total * unit);
             drawHitLine(f, f.lefts[0], total * unit, osuUp ? 480 - hp : hp);
             ctx.restore();
 
@@ -4150,6 +4156,11 @@
                 const at = eff.Reverse ? eff.NoteFieldY + 404 : eff.NoteFieldY + 76;
                 clipField(f.lefts[1], lane * n * unit);
                 etternaArt(ex, lanePx, at, eff.Reverse, res);
+                // The noteskin scales the cover around the receptor center when Etterna's lane size differs
+                const half = res.lanes[0].noteH * widths[0] / 2;
+                const c = eff.Reverse ? hp - half : 480 - hp + half;
+                const s = eff.ReceptorSize / values.ReceptorSize;
+                drawCover(res.cover, f.lefts[1], lane * n * unit, at + (480 - c) * s, s);
                 ctx.restore();
             }
 
