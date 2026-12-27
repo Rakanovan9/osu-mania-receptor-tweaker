@@ -103,11 +103,18 @@ test('the .osk holds skin.ini, every image it names in both sizes, and the judge
     assert.strictEqual(v.columnwidth, '32,32,32,32');
     assert.strictEqual(v.hitposition, '420'); // 404 + half a note
     assert.strictEqual(v.scoreposition, '240');
+    assert.match(v.comboposition, /^\d+$/); // osu! ignores decimals here
     assert.strictEqual(v.upsidedown, undefined);
     assert.ok(imageNames(v).length === 24);
     for (const n of imageNames(v)) assert.ok(zip[`${n}@2x.png`] && zip[`${n}.png`], n);
     for (const j of ['300g', '300', '200', '100', '50', '0']) assert.ok(zip[`mania-hit${j}@2x.png`] && zip[`mania-hit${j}.png`], j);
-    const named = new Set(imageNames(v).map(n => `${n}.png`));
+    // osu!'s default stage art: one clear pixel each. The health bar is a strip of our own
+    const hidden = ['mania-stage-left', 'mania-stage-right', 'mania-stage-bottom', 'mania-stage-light', 'mania-stage-hint', 'mania-warningarrow',
+        'lightingN', 'lightingL', 'comboburst-mania', 'scorebar-bg'].map(n => `${n}.png`);
+    for (const n of hidden) assert.deepStrictEqual([...zip[n]], [1, 0, 1, 0, 0, 0, 0, 0], n);
+    assert.strictEqual(v.judgementline, '0');
+    assert.deepStrictEqual(['@2x', ''].map(t => [...new Uint16Array(zip[`scorebar-colour${t}.png`].slice(0, 4).buffer)]), [[1280, 20], [640, 10]]);
+    const named = new Set([...hidden, 'scorebar-colour.png', ...imageNames(v).map(n => `${n}.png`)]);
     assert.ok(Object.keys(zip).every(p => p === 'skin.ini' || /^mania-hit/.test(p) || named.has(p.replace('@2x', ''))), 'a file nothing uses');
 
     // The page's own reading of an osu! skin finds every image

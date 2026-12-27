@@ -222,7 +222,7 @@
         .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .switch-row label { cursor: pointer; color: var(--text); display: block; }
         .switch-row .hint { display: block; }
-        .switch-row select { padding: 0 4px; font-size: 13px; }
+        .switch-row select { padding: 0 4px; font-size: 13px; flex: none; }
         .reveal { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
         .reveal:empty { display: none; }
         .reveal > .field + .field { margin-top: 0; }
@@ -389,6 +389,32 @@
             z-index: 50;
         }
         #toast.show { opacity: 1; }
+
+        /* Etterna profile popup */
+        #pickProfile { width: 580px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--text-body); }
+        #pickProfile::backdrop { background: rgba(0, 0, 0, 0.55); }
+        #pickProfile h2 { margin: 0 0 4px; }
+        #ppList { display: flex; flex-direction: column; gap: 8px; max-height: min(330px, 45vh); overflow: auto; margin: 16px 0 8px; }
+        .pprow { position: relative; display: flex; align-items: center; gap: 14px; flex: none; min-height: 76px; border: 2px solid var(--line-quiet); border-radius: var(--radius); background: #000; cursor: pointer; overflow: hidden; }
+        .pprow:hover { border-color: var(--line); }
+        .pprow:has(input[type="radio"]:checked) { border-color: var(--accent); }
+        .pprow:has(input[type="radio"]:focus-visible) { box-shadow: inset 0 0 0 2px var(--text); }
+        .pprow input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+        .pppic { flex: none; width: 76px; height: 76px; display: grid; place-items: center; background: var(--line-quiet); color: var(--muted); font-size: 32px; }
+        .pppic img { width: 100%; height: 100%; object-fit: cover; }
+        .ppinfo { flex: 1; min-width: 0; padding: 6px 0; font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
+        .ppinfo b { display: block; color: var(--text); font-size: 15px; line-height: 20px; }
+        .pprow .ppinfo:last-child { flex: 0 1 190px; padding-right: 12px; color: var(--muted); }
+        #ppName { flex: 1; min-width: 0; margin-right: 12px; padding: 6px 12px; }
+        #ppHint { min-height: 18px; margin-top: 8px; }
+        .ppfoot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+
+        /* Scroll speed popup */
+        #slowDown { width: 340px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-top: 3px solid var(--note); border-radius: var(--radius-large); background: var(--panel); color: var(--muted); text-align: center; }
+        #slowDown::backdrop { background: rgba(0, 0, 0, 0.55); }
+        #slowDown h2 { margin: 0 0 8px; }
+        .slowto { margin: 12px 0; color: var(--text); font-size: 32px; line-height: 40px; }
+        #slowDown form { margin-top: 20px; }
 
         /* Backups dialog */
         #backups { width: 600px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--text-body); line-height: 20px; }
@@ -570,7 +596,7 @@
                         <div class="field">
                             <label for="inNHP">HitPosition</label>
                             <span class="unit" id="hintNHP"></span>
-                            <input type="number" id="inNHP" min="0" max="480" step="any">
+                            <input type="number" id="inNHP" min="0" max="480" step="1">
                         </div>
                     </div>
                     <div id="offTweak"></div>
@@ -585,7 +611,7 @@
                         <div class="field">
                             <label for="inHP">HitPosition</label>
                             <span class="unit" id="hintHP"></span>
-                            <input type="number" id="inHP" min="0" max="480" step="any" placeholder="auto">
+                            <input type="number" id="inHP" min="0" max="480" step="1" placeholder="auto">
                         </div>
                         <div id="guessBox"></div>
                     </details>
@@ -785,6 +811,10 @@
                         <span><label for="chkEt-screen">Screen size</label><span class="hint" id="hintEt-screen"></span></span>
                         <input type="checkbox" role="switch" id="chkEt-screen" aria-describedby="hintEt-screen">
                     </div>
+                    <div class="switch-row" id="smallRow">
+                        <span><label for="selEtSmall">Play smaller</label><span class="hint" id="hintEtSmall"></span></span>
+                        <select id="selEtSmall" aria-describedby="hintEtSmall"></select>
+                    </div>
                     <div class="switch-row">
                         <span><label for="chkEt-keys">Keys</label><span class="hint" id="hintEt-keys"></span></span>
                         <input type="checkbox" role="switch" id="chkEt-keys" aria-describedby="hintEt-keys">
@@ -916,6 +946,26 @@
         </div>
     </dialog>
 
+    <dialog id="pickProfile" aria-labelledby="ppTitle">
+        <form method="dialog" id="ppForm">
+            <h2 id="ppTitle">Which Etterna profile?</h2>
+            <p class="hint">Pick one to override, or make a new one.</p>
+            <div role="radiogroup" aria-labelledby="ppTitle">
+                <div id="ppList"></div>
+                <label class="pprow"><input type="radio" name="pp" id="ppNew" value="new" aria-label="Make a new profile"><span class="pppic" aria-hidden="true">+</span>
+                    <b>New profile</b><input type="text" id="ppName" maxlength="64" spellcheck="false" aria-label="New profile’s name"></label>
+            </div>
+            <p class="hint" id="ppHint" role="status"></p>
+            <div class="ppfoot"><button type="button" class="btn" onclick="$('pickProfile').close()">Cancel</button> <button class="btn primary">Set up</button></div>
+        </form>
+    </dialog>
+
+    <dialog id="slowDown" aria-labelledby="slowTitle" aria-describedby="slowText">
+        <h2 id="slowTitle">Change your osu! scroll speed</h2>
+        <div id="slowText"></div>
+        <form method="dialog"><button class="btn primary">Got it</button></form>
+    </dialog>
+
     <script>
         const $ = id => document.getElementById(id);
         const MONO = 'Consolas, "Courier New", monospace';
@@ -946,6 +996,8 @@
             // for the osu! side of the preview). info: etterna_info(), null until read; cfg: osu_settings()
             et: {
                 way: 'to', info: null, cfg: {}, read: 0, on: { notes: true, judge: true, pos: true, speed: true, screen: true, keys: false }, swap: false,
+                profile: null, newName: '', // the Etterna profile to set up: an id or 'new'; null until one is picked
+                small: '', // the screen size Etterna's play screen should look like, e.g. '1280×720'
                 id: 0, key: '', rec: null, built: false, result: null, osu: null, judge: null, combo: null, error: '', err: '', done: null
             },
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
@@ -3705,11 +3757,12 @@
         // The settings each switch sends; "notes" and "judge" also send files
         const ET_ROWS = {
             pos: ['ReceptorSize', 'ComboLabel', 'NoteFieldX', 'NoteFieldY', 'NoteFieldSpacing', 'JudgmentX', 'JudgmentY', 'ComboX', 'ComboY', 'ComboZoom'],
-            speed: ['CMod', 'Reverse'], screen: ['DisplayWidth', 'DisplayHeight'], keys: ['Keys']
+            speed: ['CMod', 'Reverse'], screen: ['DisplayWidth', 'DisplayHeight', 'ScreenZoom'], keys: ['Keys']
         };
         // What an undo names, in plain words
         const ET_WORDS = {
             DisplayWidth: 'screen size', DisplayHeight: 'screen size', DisplayAspectRatio: 'screen size', CurrentWidth: 'screen size',
+            ScreenZoom: 'play screen size',
             ReceptorSize: 'note size', ComboLabel: 'combo label', NoteFieldX: 'lane position', NoteFieldY: 'lane position',
             NoteFieldSpacing: 'lane spacing', JudgmentX: 'judgement position', JudgmentY: 'judgement position', ComboX: 'combo',
             ComboY: 'combo', ComboZoom: 'combo', CMod: 'scroll speed', Reverse: 'scroll direction', Keys: 'keys',
@@ -3753,18 +3806,81 @@
             return on.speed || reverse === undefined ? etIni().upsidedown === '1' : !reverse;
         }
 
+        // The sizes the play screen can shrink to on this screen, largest first
+        function etSizes() {
+            const { screen } = S.et.info || {}, osu = etOsu(S.skin.keys);
+            if (!screen || etNow().ScreenZoom === undefined) return [];
+            const sizes = new Map([[osu.Width, osu.Height], [1600, 900], [1440, 900], [1366, 768], [1280, 720], [1024, 576]]
+                .filter(([w, h]) => w > 0 && w <= screen[0] && h >= 240 && h < screen[1]).map(([w, h]) => [`${w}×${h}`, h]));
+            return [...sizes].sort((a, b) => b[1] - a[1]);
+        }
+
+        // The profile to set up: an id, '' for the current one, or 'new'
+        function etProfile() {
+            const { info, profile } = S.et;
+            if (S.et.way === 'from') return '';
+            return profile === 'new' || (info?.profiles || []).some(p => p.id === profile && p.id !== info.current) ? profile : '';
+        }
+        const profileCalled = name => (S.et.info?.profiles || []).find(p => p.name.toLowerCase() === name.trim().toLowerCase());
+
+        // Asks which profile to set up, with a new one's name ready
+        function askProfile() {
+            const { info } = S.et, all = info?.profiles || [];
+            if (!all.length) return setUpEtterna();
+            const name = (etName() + (S.et.small ? ` ${S.et.small.replace('×', 'x')}` : '')).slice(-60).trim();
+            let fresh = name;
+            for (let n = 2; profileCalled(fresh); n++) fresh = `${name} ${n}`;
+            // Picked before, else the one made for this skin, else the current one
+            const picked = S.et.profile !== null && etProfile() !== 'new' ? etProfile() || info.current : profileCalled(name)?.id || info.current;
+            const time = s => [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+            setHtml($('ppList'), all.map((p, i) => `<label class="pprow"><input type="radio" name="pp" value="${escapeHtml(p.id)}"${p.id === picked ? ' checked' : ''}>` +
+                `<span class="pppic"><img id="ppPic${i}" alt="" hidden></span><span class="ppinfo"><b>${escapeHtml(p.name)}${p.id === info.current ? ' (current)' : ''}</b>` +
+                `${plural(p.plays, 'play')}<br>${p.arrows} arrows smashed<br>${time(p.seconds)} playtime</span>` +
+                `<span class="ppinfo">Offline rating: ${p.rating.toFixed(2)}<br>Noteskin: ${escapeHtml(p.noteskin || 'default')}</span></label>`).join(''));
+            all.forEach(async (p, i) => {
+                const data = await window.pywebview.api.etterna_read(p.avatar);
+                if (data && $(`ppPic${i}`)) Object.assign($(`ppPic${i}`), { src: `data:image/png;base64,${data}`, hidden: false });
+            });
+            $('ppNew').checked = false;
+            $('ppName').value = fresh;
+            sayProfile();
+            $('pickProfile').showModal();
+            const row = $('pickProfile').querySelector('input:checked');
+            row?.focus();
+            row?.closest('.pprow').scrollIntoView({ block: 'nearest' });
+        }
+
+        function sayProfile() {
+            const fresh = $('ppNew').checked, name = $('ppName').value, taken = fresh && profileCalled(name);
+            $('ppName').setCustomValidity(!fresh ? '' : !name.trim() ? 'Type a name' : taken ? 'A profile has this name already' : '');
+            $('ppHint').textContent = taken ? `“${taken.name}” exists already. Pick it above to override it.`
+                : fresh ? 'It gets its own scores and login.' : 'Its scores and login stay. You can undo this later.';
+        }
+
+        // How large Etterna will draw its play screen: 1 fills the screen. Smaller needs the noteskin's black borders,
+        // and those fit the skin's own position.
+        function etZoom(on) {
+            const now = etNow().ScreenZoom ?? 1;
+            if (!on.screen) return now;
+            const height = on.notes && on.pos && new Map(etSizes()).get(S.et.small);
+            return height ? roundTo(height / S.et.info.screen[1], 6) : 1;
+        }
+
         // What the switches send for the built skin, and what Etterna will look like with it
         function etPlan() {
             const sk = S.skin, keys = sk.keys, now = etNow(), why = etBlocked(), on = etOn(why), osu = etOsu(keys);
             const { result, judge, combo } = S.et;
-            const widths = sk.rec.widths;
+            const widths = sk.rec.widths, zoom = etZoom(on);
+            const [Width, Height] = S.et.small.split('×'); // with borders: placed as osu! would at that size
             const { values, notes } = toEtternaSettings({
                 ini: etIni(), upscroll: etUpscroll(on), comboInk: combo?.ink, comboBottom: combo?.bottom,
                 noteHeight: S.et.osu ? S.et.osu.lanes[0].noteH * widths[0] : widths[0],
                 // Positions fit the screen and note size Etterna will have
-                osu: on.screen ? osu : { ...osu, Width: now.DisplayWidth, Height: now.DisplayHeight },
+                osu: on.screen ? zoom < 1 ? { ...osu, Width, Height } : osu : { ...osu, Width: now.DisplayWidth, Height: now.DisplayHeight },
                 receptorSize: on.pos ? undefined : now.ReceptorSize || 100
             }, keys);
+            if (now.ScreenZoom !== undefined) values.ScreenZoom = zoom;
+            if (on.screen && zoom < 1) [values.DisplayWidth, values.DisplayHeight] = S.et.info.screen;
 
             const settings = { keyCount: keys };
             for (const [row, names] of Object.entries(ET_ROWS)) {
@@ -3786,8 +3902,8 @@
         // older build that finishes after a newer one is ignored.
         async function buildEtterna() {
             const sk = S.skin, name = etName();
-            const upscroll = etUpscroll(etOn(etBlocked())), osuUp = etIni().upsidedown === '1', swap23 = sk.keys === 4 && S.et.swap;
-            const key = JSON.stringify([sk.keys, upscroll, swap23]);
+            const set = etOn(etBlocked()), upscroll = etUpscroll(set), borders = etZoom(set) < 1 || set.pos && etNow().ScreenZoom !== undefined && S.et.info.profiles?.length > 1, osuUp = etIni().upsidedown === '1', swap23 = sk.keys === 4 && S.et.swap;
+            const key = JSON.stringify([sk.keys, upscroll, swap23, borders]);
             // sk.rec is replaced once a key mode's files are read, also after every save into the skin
             if (S.et.key === key && S.et.rec === sk.rec) {
                 if (S.et.result) etternaRename(S.et.result, name);
@@ -3799,7 +3915,7 @@
             const fs = watchedFs(sk);
             const [skin, judge, combo] = await Promise.all([
                 (async () => {
-                    const result = await etternaSkin(sk, sk.keys, { name, upscroll, swap23 });
+                    const result = await etternaSkin(sk, sk.keys, { name, upscroll, swap23, borders });
                     // The osu! side of the preview: the skin's own direction and key order
                     return { result, osu: upscroll !== osuUp || swap23 ? await etternaSkin(sk, sk.keys, { name, upscroll: osuUp }) : result };
                 })().catch(e => ({ error: errorText(e) })),
@@ -3825,9 +3941,10 @@
         async function readEtterna() {
             const api = window.pywebview?.api;
             if (S.mode !== 'etterna' || !api?.etterna_info) return;
-            const read = ++S.et.read;
+            const read = ++S.et.read, profile = etProfile();
+            S.et.asked = profile === 'new' ? '' : profile; // a new one starts as a copy of the current one
             try {
-                const [info, cfg] = await Promise.all([api.etterna_info(), api.osu_settings()]);
+                const [info, cfg] = await Promise.all([api.etterna_info(S.et.asked || null), api.osu_settings()]);
                 if (read !== S.et.read) return; // overtaken
                 Object.assign(S.et, { info, cfg, err: '' }); // err: e.g. "close Etterna first", after it was closed
             } catch (e) {
@@ -3838,12 +3955,23 @@
             if (S.mode === 'etterna') update();
         }
 
+        // osu! saves its settings when it closes, which can be just after this window got the focus
+        async function watchOsu() {
+            const api = window.pywebview?.api;
+            if (S.mode !== 'etterna' || !S.et.info || document.hidden || !api?.osu_settings) return;
+            const read = S.et.read, cfg = await api.osu_settings().catch(() => ({}));
+            // No speed: osu! is just writing the file
+            if (read !== S.et.read || !cfg.ManiaSpeed || JSON.stringify(cfg) === JSON.stringify(S.et.cfg)) return;
+            S.et.cfg = cfg;
+            update();
+        }
+
         async function chooseEtterna() {
             const info = await window.pywebview.api.choose_etterna_folder();
             if (info === null) return; // cancelled
             if (!info) return showToast('That folder is not Etterna’s. Choose the one that holds Program and NoteSkins.');
             S.et.read++;
-            S.et.info = info;
+            Object.assign(S.et, { info, profile: null, asked: '' });
             update();
             keepFocus();
         }
@@ -3855,7 +3983,7 @@
         }
 
         // A setup's or undo's result stays up until something about the next setup changes
-        const etAt = () => JSON.stringify([S.skin?.name, S.skin?.keys, S.skin?.etName, S.et.on, S.et.swap]);
+        const etAt = () => JSON.stringify([S.skin?.name, S.skin?.keys, S.skin?.etName, S.et.on, S.et.swap, S.et.small, S.et.profile]);
 
         function clearEtternaResult() {
             S.et.done = null;
@@ -3863,7 +3991,8 @@
         }
 
         function renderEtterna() {
-            const to = S.et.way === 'to';
+            const to = S.et.way === 'to', wanted = etProfile();
+            if (S.et.info && !S.skin?.busy && (wanted === 'new' ? '' : wanted) !== S.et.asked) readEtterna();
             $('etWayTo').setAttribute('aria-pressed', to);
             $('etWayFrom').setAttribute('aria-pressed', !to);
             show('etFrom', !to);
@@ -3879,7 +4008,7 @@
             show('etTo', ready);
             show('etBox', ready);
             // A restore's result, or a change on disk, shows in the bar here too (in any key mode)
-            const made = JSON.stringify(['etterna', sk?.etName, S.et.on, S.et.swap]);
+            const made = JSON.stringify(['etterna', sk?.etName, S.et.on, S.et.swap, S.et.small]);
             if (sk?.msg) sk.msg.at ??= made;
             const msg = sk?.msg?.at === made ? sk.msg : null;
             const inBar = !!(sk?.stale || msg);
@@ -3919,6 +4048,7 @@
             const sk = S.skin, now = etNow(), size = `${osu.Width}×${osu.Height}`;
             const current = (now.Keys || []).some(Boolean) ? now.Keys.map(k => k ? etKeyLabel(k) : '–').join(' ') : '';
             const names = String(osu.keys || '').split(' ').filter(Boolean);
+            const small = on.screen && values.ScreenZoom < 1, screen = S.et.info?.screen?.join('×');
             const keys = (values.Keys || []).map((k, i) => k ? etKeyLabel(k) : names[i]).join(' ');
             const hints = {
                 notes: (S.et.info?.noteskins?.[ETTERNA_GAMES[sk.keys].game] || []).some(n => n.toLowerCase() === S.et.result?.name.toLowerCase())
@@ -3926,7 +4056,8 @@
                 judge: '300g to miss, all six',
                 pos: 'Lanes, receptors, combo',
                 speed: `Speed ${osu.ManiaSpeed} becomes C${values.CMod}, ${etIni().upsidedown === '1' ? 'upscroll' : 'downscroll'}`,
-                screen: now.DisplayWidth === osu.Width && now.DisplayHeight === osu.Height ? `Already ${size}`
+                screen: small ? `Looks like ${S.et.small} on your ${screen}`
+                    : now.DisplayWidth === osu.Width && now.DisplayHeight === osu.Height ? `Already ${size}`
                     : now.DisplayWidth ? `${now.DisplayWidth}×${now.DisplayHeight} becomes ${size}` : `Becomes ${size}`,
                 keys: current ? `${current} becomes ${keys}` : `Becomes ${keys}`
             };
@@ -3936,6 +4067,17 @@
                 box.disabled = !!why[row];
                 $(`hintEt-${row}`).textContent = why[row] || hint;
             }
+            const sizes = etSizes(), can = on.notes && on.pos && on.screen;
+            show('smallRow', sizes.length);
+            setHtml($('selEtSmall'), ['', ...sizes.map(s => s[0])].map(s => `<option value="${s}">${s || 'Off'}</option>`).join(''));
+            $('selEtSmall').value = can ? S.et.small : '';
+            $('selEtSmall').disabled = !can;
+            // A skin can't slow osu!'s notes down, so there the scroll speed has to shrink with the play area
+            const slower = small && osu.ManiaSpeed > 0 ? Math.max(1, Math.round(osu.ManiaSpeed * etZoom(on))) : 0;
+            $('hintEtSmall').textContent = !can ? 'Needs “Notes and receptors”, “Position and size” and “Screen size”'
+                : slower ? `In an osu! skin this size: speed ${slower}, not ${osu.ManiaSpeed}` : `Black borders fill the rest of your ${screen} screen`;
+            setHtml($('slowText'), !slower ? '' : `<p>For an osu! skin shrunk to ${S.et.small}</p><p class="slowto">${escapeHtml(osu.ManiaSpeed)} → <b>${slower}</b></p>` +
+                `<p>Press F3 ${plural(Math.round(osu.ManiaSpeed) - slower, 'time')} in a map</p>`);
             // The converters' notes that matter for the switches that are on
             const good = [`Hit lighting, ${S.et.result?.cover ? 'other ' : ''}stage images and sounds are not carried over.`,
                 ...(on.notes && S.et.result?.notes || []),
@@ -3943,6 +4085,7 @@
                     ? ['The lane cover sits off-center with Etterna’s own lane spacing: turn on “Position and size”.'] : []),
                 ...(on.pos && now.ReceptorSize && now.ReceptorSize !== values.ReceptorSize
                     ? [`Etterna has one note size for all key modes: ${sk.keys === 4 ? 7 : 4}K changes too, and so does how fast its notes look.`] : []),
+                ...(small ? [`Only playing ${sk.keys}K gets smaller. Menus and other key modes stay full size.`] : []),
                 ...(on.judge && S.et.judge?.notes || []),
                 ...notes.filter(n => n.startsWith('Set these keys') ? on.keys
                     : n.startsWith('Etterna has one lane') ? on.pos
@@ -3978,7 +4121,7 @@
                 info?.running ? 'Etterna is open. Close it first.' : info?.problem ? `${etProblem()}.` : 'Close Etterna first. Its old settings are kept, so you can undo this.');
             const some = plan.files.length || Object.keys(plan.settings).length > 1;
             setHtml($('barActions'), zipButton('') +
-                `<button class="btn primary"${off(idle && some && info?.found && !info.running && !info.problem)} onclick="setUpEtterna()">Set up Etterna</button>`);
+                `<button class="btn primary"${off(idle && some && info?.found && !info.running && !info.problem)} onclick="askProfile()">Set up Etterna</button>`);
         }
 
         async function saveNoteskin() {
@@ -4023,13 +4166,21 @@
         async function setUpEtterna() {
             const sk = S.skin;
             if (!sk || !await onNewestFiles(sk) || sk.busy || !S.et.built) return;
-            const { files, settings } = etPlan(), name = etName();
+            const name = etName();
             await etRun(sk, 'Could not set up Etterna', async () => {
+                const profile = etProfile(), fresh = profile === 'new';
+                if ((fresh ? '' : profile) !== S.et.asked) await readEtterna(); // what is kept can differ per profile
+                while (!S.et.built) await new Promise(done => setTimeout(done, 30));
+                const { files, settings } = etPlan();
                 const sent = await Promise.all(files.map(async f => ({
                     path: f.path, data_b64: bytesToB64(f.canvas ? await canvasBytes(f.canvas) : new TextEncoder().encode(f.text))
                 })));
-                await window.pywebview.api.etterna_install(sent, settings);
-                return { title: `Etterna is set up like “${name}”`, sub: `Open Etterna and play a ${sk.keys}K song.`, undo: true };
+                const id = await window.pywebview.api.etterna_install(sent, settings, fresh ? null : profile || null, fresh ? S.et.newName : null);
+                if (fresh) S.et.profile = id;
+                const { profiles = [], current } = S.et.info;
+                const play = fresh ? S.et.newName : profiles.length > 1 && profiles.find(p => p.id === (profile || current))?.name;
+                return { title: `Etterna is set up like “${name}”`, undo: !fresh,
+                    sub: play ? `Open Etterna, pick the profile “${play}” and play a ${sk.keys}K song.` : `Open Etterna and play a ${sk.keys}K song.` };
             });
         }
 
@@ -4228,6 +4379,7 @@
             const read = () => {
                 let v = parseFloat(el.value);
                 if (!Number.isFinite(v)) return null;
+                if (key === 'hp' || key === 'nhp') v = Math.round(v); // osu! ignores a HitPosition with decimals
                 return Math.min(parseFloat(el.max), Math.max(parseFloat(el.min), v));
             };
             el.addEventListener('input', () => {
@@ -4363,6 +4515,15 @@
         $('sideDown').addEventListener('change', () => { S.skinPressed = true; update(); });
         $('inEtName').addEventListener('input', e => { S.skin.etName = e.target.value; update(); });
         Object.keys(S.et.on).forEach(row => $(`chkEt-${row}`).addEventListener('change', e => { S.et.on[row] = e.target.checked; update(); }));
+        $('ppForm').addEventListener('submit', e => {
+            const pick = [...document.querySelectorAll('input[name="pp"]')].find(r => r.checked);
+            Object.assign(S.et, { profile: pick.value, newName: $('ppName').value.trim() });
+            setUpEtterna();
+        });
+        $('ppName').addEventListener('focus', () => { $('ppNew').checked = true; sayProfile(); });
+        $('ppName').addEventListener('input', () => { $('ppNew').checked = true; sayProfile(); });
+        $('ppForm').addEventListener('change', sayProfile);
+        $('selEtSmall').addEventListener('change', e => { S.et.small = e.target.value; update(); if ($('slowText').innerHTML) $('slowDown').showModal(); });
         $('chkEtSwap').addEventListener('change', e => { S.et.swap = e.target.checked; update(); });
         // A held Enter would press whichever button the focus moves to
         document.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault(); }, true);
@@ -4396,6 +4557,7 @@
         // Coming back to the window: has anything changed the open skin meanwhile?
         window.addEventListener('focus', checkDisk);
         window.addEventListener('focus', readEtterna);
+        setInterval(watchOsu, 2000);
         window.addEventListener('pywebviewready', readEtterna); // the app opened on the Etterna tab
         document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDisk(); });
         $('backups').addEventListener('close', keepFocus);

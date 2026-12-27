@@ -36,7 +36,7 @@ function element(tag) {
             add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
             toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); return on; }
         },
-        addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, click() {}, focus() {},
+        addEventListener() {}, setCustomValidity() {}, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, click() {}, focus() {},
         querySelector: () => null, querySelectorAll: () => [], contains: () => false, closest: () => null
     };
 }
@@ -63,7 +63,7 @@ function loadPage(storage = {}) {
         on: {}, addEventListener(type, fn) { this.on[type] = fn; }
     });
     const ctx = vm.createContext({
-        document, console, Blob, TextEncoder, TextDecoder, atob, btoa, setTimeout: () => 0, clearTimeout() {},
+        document, console, Blob, TextEncoder, TextDecoder, atob, btoa, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {},
         requestAnimationFrame() {}, ImageData: FakeImageData, navigator: {}, location: { protocol: 'file:' },
         ResizeObserver: class { observe() {} }, URL: { createObjectURL: () => '', revokeObjectURL() {} },
         getComputedStyle: () => ({ paddingLeft: '0', paddingRight: '0', paddingTop: '0', paddingBottom: '0' }),

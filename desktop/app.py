@@ -3,6 +3,7 @@ gives the page a native "Save as" dialog and skin folder access through window.p
 
 import base64
 import ctypes
+import functools
 import json
 import os
 import re
@@ -258,8 +259,8 @@ class Api:
             "ManiaSpeed", "Width", "Height", "WidthFullscreen", "HeightFullscreen", "Fullscreen",
             "ManiaLayouts4K", "ManiaLayouts7K"}) if folder else {}
 
-    def etterna_info(self):
-        return etterna.info(etterna.find(self._etterna))
+    def etterna_info(self, profile=None):
+        return etterna.info(etterna.find(self._etterna), profile)
 
     def choose_etterna_folder(self):
         """Returns etterna_info(), None if cancelled, or False if that folder is not Etterna's."""
@@ -281,12 +282,13 @@ class Api:
         root = etterna.find(self._etterna)
         return etterna.listing(root, rel) if root else {"dirs": [], "files": []}
 
-    def etterna_install(self, files, settings):
+    def etterna_install(self, files, settings, profile=None, new_profile=None):
         with self._lock:
             saved = _load_settings().get("judgement_hashes")
             ours = saved if isinstance(saved, list) else []
             return etterna.install(etterna.find(self._etterna), files, settings, ours,
-                                   lambda new: new and _save_setting("judgement_hashes", (ours + new)[-50:]))
+                                   lambda new: new and _save_setting("judgement_hashes", (ours + new)[-50:]),
+                                   profile, new_profile)
 
     def etterna_undo(self):
         with self._lock:
@@ -335,6 +337,9 @@ def main():
         min_size=(760, 600),
         background_color="#1B1B1F",
     )
+    # pywebview asks for no caching, but bottle drops that header, and an updated app could show old scripts
+    import bottle
+    bottle.static_file = functools.partial(bottle.static_file, headers={"Cache-Control": "no-store"})
     # Serve the page over a local http server so canvas pixel reads and fetch behave
     # exactly as in a browser; private_mode=False keeps settings between launches.
     webview.start(http_server=True, private_mode=False)

@@ -71,7 +71,6 @@ const etternaOverLua = (over, cover = '') => {
     return over ? etternaReceptorLua('["OsuPress" .. sButton .. "MessageCommand"]', '["OsuLift" .. sButton .. "MessageCommand"]', `,\n${more}`)
         : `local sButton = Var "Button"\n\nreturn Def.ActorFrame {\n${more}\n}\n`;
 };
-const ETTERNA_OVER_LUA = etternaOverLua(true);
 
 const ETTERNA_UNDER_LUA = `local sButton = Var "Button"
 
@@ -292,7 +291,8 @@ function etternaFaded(canvas, alpha) {
     return etternaCanvas(canvas.height, data);
 }
 
-// sk: the open skin (S.skin). opts: { name, upscroll, swap23 }.
+// sk: the open skin (S.skin). opts: { name, upscroll, swap23, borders }. borders: black above and below the screen, for a
+// theme that draws it smaller.
 async function etternaSkin(sk, keys, opts = {}) {
     const game = ETTERNA_GAMES[keys];
     if (!game) throw new Error('Only 4K and 7K can be turned into an Etterna noteskin.');
@@ -460,20 +460,29 @@ async function etternaSkin(sk, keys, opts = {}) {
     }
     const avg = list => list.reduce((a, b) => a + b, 0) / list.length;
     const r3 = x => Math.round(x * 1000) / 1000 || 0;
+    const z = Math.round(100 * avg(widths) / 64) / 100;
     const coverLua = cover ? (() => {
-        const z = Math.round(100 * avg(widths) / 64) / 100;
         const gap = avg(iniNumbers(v.columnspacing, keys - 1, 0).map(g => Math.min(2000, Math.max(-2000, g))));
         const center = hp - noteUnits / 2;
         return `,\n\tDef.Sprite {\n\t\tCondition = sButton == "${game.lanes[keys - 1]}",\n` +
             `\t\tTexture = NOTESKIN:GetPath("Fallback", "Cover"),\n` +
             `\t\tInitCommand = function(self) self:zoomto(${r3(cover.w / z)}, ${r3(cover.h / z)}):xy(${r3(-((keys - 1) / 2 * (64 * z + gap)) / z)}, ${r3((480 - cover.h / 2 - center) / z)}) end\n\t}`;
     })() : '';
+    // Notes come from past the edge of a screen drawn smaller. Only in play: the song list shows this layer too.
+    const hit = up ? 480 - hp + noteUnits / 2 : hp - noteUnits / 2; // the receptors' center, from the top of the screen
+    const bordersLua = !opts.borders ? '' : [-hit / z - 5000, (480 - hit) / z + 5000].map(y => `,\n\tDef.Quad {\n` +
+        `\t\tCondition = sButton == "${game.lanes[keys - 1]}" and (Var "LoadingScreen" or ""):find("Gameplay") ~= nil and small,\n` +
+        `\t\tInitCommand = function(self) self:zoomto(10000, 10000):y(${r3(y)}):diffuse(color("0,0,0,1")) end\n\t}`).join('');
+    // Profiles share a noteskin, and one can play it small while another does not
+    const smallLua = !opts.borders ? '' : `local config = playerConfig and playerConfig:get_data() or {}\n` +
+        `local small = (((config.GameplaySizes or {})["${keys}K"] or {}).ScreenZoom or 1) < 1\n`;
+    const extra = coverLua + bordersLua;
     const files = [
         { path: `${dir}metrics.ini`, text: metrics },
-        { path: `${dir}NoteSkin.lua`, text: etternaLua(over || !!cover) },
+        { path: `${dir}NoteSkin.lua`, text: etternaLua(over || !!extra) },
         { path: `${dir}Fallback Receptor.lua`, text: over ? ETTERNA_UNDER_LUA : etternaReceptorLua('PressCommand', 'LiftCommand') }
     ];
-    if (over || cover) files.push({ path: `${dir}Fallback Over Receptor.lua`, text: cover ? etternaOverLua(over, coverLua) : ETTERNA_OVER_LUA });
+    if (over || extra) files.push({ path: `${dir}Fallback Over Receptor.lua`, text: smallLua + etternaOverLua(over, extra) });
     if (cover) files.push({ path: `${dir}Fallback Cover.png`, canvas: cover.canvas });
     for (const l of out) {
         for (const [element, part] of [['Tap Note', 'note'], ['Hold Head', 'head'], ['Hold Body', 'body'], ['Hold Tail', 'tail'], ['Hold Bottomcap', 'cap'],

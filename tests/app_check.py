@@ -196,11 +196,12 @@ CONFIG = """return {
     ["4K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0},
     ["7K"]= {ComboX= 30, ComboY= -12.5, JudgmentX= 0, JudgmentY= -40, NoteFieldX= 0, NoteFieldY= 0}},
   GameplaySizes= {
-    ["4K"]= {ComboZoom= 0.6, NoteFieldSpacing= 0},
+    ["4K"]= {ComboZoom= 0.6, NoteFieldSpacing= 0, ScreenZoom= 1},
     ["7K"]= {ComboZoom= 0.6, NoteFieldSpacing= 0}}}"""
 PREFS = ("[Options]\nDefaultLocalProfileIDP1=\nDisplayAspectRatio=1.333333\nDisplayHeight=768\nDisplayWidth=1024\n"
          "LastSeenInputDevices=sekrit-pref\n")
-XML = ("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Stats>\n\t<GeneralData>\n\t\t<DisplayName>sekrit-xml</DisplayName>\n"
+XML = ("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Stats>\n\t<GeneralData>\n\t\t<DisplayName>Tom &amp; Jo</DisplayName>\n"
+       "\t\t<LastPlayedMachineGuid>sekrit-xml</LastPlayedMachineGuid>\n"
        "\t\t<Guid>0123abcd</Guid>\n\t\t<DefaultModifiers>\n\t\t\t<dance>C800, Overhead, default</dance>\n"
        "\t\t</DefaultModifiers>\n\t</GeneralData>\n\t<SongScores><Guid>ffff</Guid></SongScores>\n</Stats>\n")
 KEYMAPS = ("[dance]\n1_Down=::Key_x\n1_Left=::Key_z\n1_Right=::Key_period\n1_Select=::Key_/\n1_Up=::Key_comma\n"
@@ -284,11 +285,12 @@ with tempfile.TemporaryDirectory() as root:
     info = quiet(api.choose_etterna_folder())
     assert info["found"] and info["theme"] and not info["running"] and not info["can_undo"] and info["folder"] == game
     assert Api().etterna_info()["folder"] == game and Api().skins_info()["found"]  # both choices are kept
+    assert info["screen"] is None or len(info["screen"]) == 2 and min(info["screen"]) >= 240, info["screen"]
     assert info["noteskins"] == {"dance": ["default"], "kb7": ["default"]}
     assert info["values"]["4"] == {
         "keyCount": 4, "DisplayWidth": 1024, "DisplayHeight": 768, "DisplayAspectRatio": 1.333333,
         "ReceptorSize": 100, "ComboLabel": True, "NoteFieldX": 0, "NoteFieldY": 0, "JudgmentX": 0, "JudgmentY": -40,
-        "ComboX": 30, "ComboY": -12.5, "NoteFieldSpacing": 0, "ComboZoom": 0.6, "Reverse": False, "CMod": 800,
+        "ComboX": 30, "ComboY": -12.5, "NoteFieldSpacing": 0, "ComboZoom": 0.6, "ScreenZoom": 1, "Reverse": False, "CMod": 800,
         "NoteSkin": "default", "Keys": ["z", "x", "comma", "period"]}
     assert info["values"]["7"]["Keys"] == [None] * 7 and "CMod" not in info["values"]["7"]
 
@@ -306,7 +308,7 @@ with tempfile.TemporaryDirectory() as root:
              {"path": "Assets/Judgments/osu 1x6.png", "data_b64": b64("j")}]
     wanted = {"keyCount": 4, "DisplayWidth": 1600, "DisplayHeight": 900, "ReceptorSize": 109, "ComboLabel": False,
               "NoteFieldX": 2.5, "NoteFieldY": 20.11, "NoteFieldSpacing": 0, "JudgmentX": 0, "JudgmentY": -75,
-              "ComboX": 24, "ComboY": -98.5, "ComboZoom": 0.838, "CMod": 903, "Reverse": True, "NoteSkin": "mine",
+              "ComboX": 24, "ComboY": -98.5, "ComboZoom": 0.838, "ScreenZoom": 0.666667, "CMod": 903, "Reverse": True, "NoteSkin": "mine",
               "Keys": ["z", "c", "comma", "/"], "Judgment": "Assets/Judgments/osu 1x6.png"}
     before = tree(game)
 
@@ -325,7 +327,7 @@ with tempfile.TemporaryDirectory() as root:
     for name, value in (("ReceptorSize", "109"), ("ReceptorSize", True), ("NoteFieldY", float("nan")), ("CMod", 9.5),
                         ("ComboLabel", 0), ("NoteSkin", "a, C9999"), ("NoteSkin", "gone"), ("Keys", ["z", "z", "c", "v"]),
                         ("Keys", ["z", "c", "v", "\n[x]"]), ("Judgment", 'Assets/Judgments/a".png'), ("UserName", "x"),
-                        ("DisplayWidth", 5), ("keyCount", 5)):
+                        ("DisplayWidth", 5), ("ScreenZoom", 1.5), ("ScreenZoom", 0), ("keyCount", 5)):
         try:
             api.etterna_install(files, {**wanted, name: value})
             raise SystemExit(f"not refused: {name}={value!r}")
@@ -339,7 +341,7 @@ with tempfile.TemporaryDirectory() as root:
         assert tree(game) == missing
     put_bytes(config, CONFIG, "\n")
 
-    assert api.etterna_install(files, wanted) is True
+    api.etterna_install(files, wanted)
     info = quiet(api.etterna_info())
     assert info["can_undo"] and info["values"]["4"] == {**wanted, "DisplayAspectRatio": 1.777778}
     assert info["values"]["7"]["ReceptorSize"] == 109 and info["values"]["7"]["NoteFieldY"] == 0
@@ -357,15 +359,16 @@ with tempfile.TemporaryDirectory() as root:
     # a judgement image this app wrote, and nothing changed since, can be replaced; anything else is refused
     sheet = os.path.join(game, "Assets", "Judgments", "osu 1x6.png")
     newer = [{"path": "Assets/Judgments/osu 1x6.png", "data_b64": b64("j2")}]
-    assert api.etterna_install(newer, {}) is True and tree(game)["Assets/Judgments/osu 1x6.png"] == b"j2"
-    assert Api().etterna_install([{**newer[0], "data_b64": b64("j3")}], {}) is True  # remembered between launches
+    api.etterna_install(newer, {})
+    assert tree(game)["Assets/Judgments/osu 1x6.png"] == b"j2"
+    Api().etterna_install([{**newer[0], "data_b64": b64("j3")}], {})  # remembered between launches
     put_bytes(sheet, "edited by hand")
     fails(lambda: api.etterna_install(newer, {}), "not made by this app")
     assert tree(game)["Assets/Judgments/osu 1x6.png"] == b"edited by hand"
     put_bytes(sheet, "j")
 
     # a second install keeps the first old values; undo brings every settings file back byte for byte
-    assert api.etterna_install(files, {**wanted, "ReceptorSize": 120, "CMod": 800}) is True
+    api.etterna_install(files, {**wanted, "ReceptorSize": 120, "CMod": 800})
     result = quiet(api.etterna_undo())
     assert result["left"] == [] and {"ReceptorSize", "Keys", "Judgment", "NoteSkin"} <= set(result["restored"]), result
     assert "0123abcd" not in json.dumps(result)
@@ -471,13 +474,58 @@ with tempfile.TemporaryDirectory() as root:
     assert restored["Save/Keymaps.ini"] == before["Save/Keymaps.ini"] + b"[kb7]\r\n"
     assert restored["Save/Rebirth_settings/assetsConfig.lua"] == b"return {judgment= {}}"
 
-    # several profiles: the default one, else refused
+    # several profiles: the default one, else the first, as on Etterna's title screen
     put_bytes(os.path.join(game, "Save", "LocalProfiles", "00000001", "Etterna.xml"), XML)
-    fails(lambda: api.etterna_install([], {"keyCount": 4, "CMod": 500}), "several")
-    assert "several" in quiet(api.etterna_info())["problem"]
+    assert "problem" not in quiet(api.etterna_info()) and api.etterna_info()["current"] == "00000000"
     put_bytes(prefs, PREFS.replace("IDP1=", "IDP1=00000000"))
     api.etterna_install([], {"keyCount": 4, "CMod": 500})
     assert api.etterna_info()["values"]["4"]["CMod"] == 500
+
+    assert api.etterna_undo()["left"] == []
+
+    # another profile by its id; a new one by a name that is not taken yet
+    put_bytes(xml, XML)
+    values = lambda p=None: quiet(api.etterna_info(p))["values"]["4"]
+    assert [p["name"] for p in api.etterna_info()["profiles"]] == ["Tom & Jo"] * 2
+    assert api.etterna_install([], {"keyCount": 4, "CMod": 600}, "00000001") == "00000001"
+    assert (values()["CMod"], values("00000001")["CMod"]) == (800, 600)
+    assert api.etterna_undo()["left"] == [] and values("00000001")["CMod"] == 800
+    for bad in ("00000009", "..", "../LocalProfiles/00000000"):
+        fails(lambda: api.etterna_install([], {"keyCount": 4, "CMod": 500}, bad), "gone")
+    for bad in ("", " ", "a\nb", "x" * 65, 5):
+        fails(lambda: api.etterna_install([], {"keyCount": 4, "CMod": 500}, None, bad), "name")
+    put_bytes(assets, "return {judgment= {}}")
+    before = tree(game)
+    mine = {"keyCount": 4, "CMod": 650, "ReceptorSize": 90, "ScreenZoom": 0.5, "NoteSkin": "default", "Judgment": "Assets/Judgments/osu 1x6.png"}
+    assert api.etterna_install([], mine, None, "Skin <1> & 2") == "00000002"
+    now = tree(game)
+    assert {k: values("00000002")[k] for k in mine} == mine and values()["CMod"] == 800
+    assert api.etterna_info()["profiles"][2] == {
+        "id": "00000002", "name": "Skin <1> & 2", "plays": 0, "arrows": 0, "seconds": 0, "rating": 0,
+        "avatar": "Assets/Avatars/_fallback.png", "noteskin": "default"}
+    # what the title screen shows; a renamed profile has its name in Editable.ini
+    put_bytes(xml, XML.replace("<Guid>0123abcd", "<NumTotalSongsPlayed>3</NumTotalSongsPlayed><TotalTapsAndHolds>1234</TotalTapsAndHolds>"
+                               "<TotalSessionSeconds>3725</TotalSessionSeconds><PlayerRating>21.5</PlayerRating><Guid>0123abcd"))
+    put(os.path.join(profile, "Editable.ini"), "[Editable]\nDisplayName=Renamed\nLastUsedHighScoreName=\n")
+    put(os.path.join(game, "Assets", "Avatars", "me.png"), "avatar")
+    for entry, avatar in (('["0123abcd"]= "Assets/Avatars/me.png"', "me.png"), ('0123abcd= "Assets/Avatars/me.png"', "me.png"),
+                          ('["0123abcd"]= "Save/Preferences.ini"', "_fallback.png")):
+        put(assets, 'return {avatar= {default= "x", ' + entry + '}, judgment= {}}')
+        first = quiet(api.etterna_info())["profiles"][0]
+        assert first == {"id": "00000000", "name": "Renamed", "plays": 3, "arrows": 1234, "seconds": 3725, "rating": 21.5,
+                         "avatar": "Assets/Avatars/" + avatar, "noteskin": "default"}, first
+    assert api.etterna_read("Assets/Avatars/me.png") == b64("avatar")
+    assert api.etterna_read("Assets/Avatars/../../Save/Preferences.ini") is None
+    changed = {p for p in now if now[p] != before.get(p)}
+    new = "Save/LocalProfiles/00000002/"
+    assert changed == {new + "Etterna.xml", new + "Rebirth_settings/playerConfig.lua", "Save/Rebirth_settings/assetsConfig.lua"}, changed
+    text = b"".join(now[p] for p in now if p.startswith(new)).decode()
+    assert "Overhead" in text and "0123abcd" not in text  # the modifiers, not the Guid
+    quiet(text)  # nor the login
+    assert api.etterna_info()["can_undo"] is False
+    assert api.etterna_install([], {"keyCount": 4, "CMod": 700, "DisplayWidth": 1600, "DisplayHeight": 900}, "00000002") == "00000002"
+    fails(lambda: api.etterna_install([], {"keyCount": 4, "CMod": 500}, None, "skin <1> & 2"), "already")
+    assert api.etterna_undo()["left"] == [] and values("00000002")["CMod"] == 650
 
     # the real process check: this Python runs from its own folder, nothing from the made-up one
     etterna.running = real_running

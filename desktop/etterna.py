@@ -7,6 +7,8 @@ import json
 import math
 import os
 import re
+import secrets
+import struct
 from xml.sax.saxutils import escape, unescape
 
 QUOTES = {"'": "&apos;", '"': "&quot;"}  # Etterna writes these too
@@ -16,6 +18,7 @@ PLACES = [r"C:\Games\Etterna", r"C:\Etterna",
 MARKER = b"-- One image per lane and part"  # the line etterna.js writes into its NoteSkin.lua
 UNDO = os.path.join("Save", "Receptor Fixer - old settings.json")
 JUDGMENTS = "Assets/Judgments/"
+AVATARS = "Assets/Avatars/"
 
 # Save/Keymaps.ini key names, without "Key_"
 KEYS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789/;'[]-=`") | {
@@ -27,9 +30,9 @@ KEYS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789/;'[]-=`") | {
 CONFIG = {"ReceptorSize": None, "ComboLabel": None, "CurrentWidth": None,
           **dict.fromkeys(("NoteFieldX", "NoteFieldY", "JudgmentX", "JudgmentY", "ComboX", "ComboY"),
                           "GameplayXYCoordinates"),
-          **dict.fromkeys(("NoteFieldSpacing", "ComboZoom"), "GameplaySizes")}
+          **dict.fromkeys(("NoteFieldSpacing", "ComboZoom", "ScreenZoom"), "GameplaySizes")}
 RANGES = {"DisplayWidth": (320, 16384), "DisplayHeight": (240, 16384), "ReceptorSize": (1, 2000),
-          "NoteFieldSpacing": (-2000, 2000), "ComboZoom": (0, 20), "CMod": (1, 100000),
+          "NoteFieldSpacing": (-2000, 2000), "ComboZoom": (0, 20), "ScreenZoom": (0.1, 1), "CMod": (1, 100000),
           **dict.fromkeys(("NoteFieldX", "NoteFieldY", "JudgmentX", "JudgmentY", "ComboX", "ComboY"), (-10000, 10000))}
 BOOLS = ("ComboLabel", "Reverse")
 SPEED = re.compile(r"[CM]\d+(\.\d+)?|\d+(\.\d+)?x", re.I)
@@ -62,6 +65,15 @@ def find(choice):
 def valid_folder(picked):
     folder = os.path.abspath(picked)
     return folder if _valid(folder) else None
+
+
+def _screen():
+    """The main screen's [width, height] in real pixels, whatever Windows' scaling is; None if unknown."""
+    import ctypes
+    mode = ctypes.create_string_buffer(220)  # a DEVMODEW: dmSize at 68, dmPelsWidth and dmPelsHeight at 172
+    struct.pack_into("H", mode, 68, 220)
+    found = ctypes.WinDLL("user32").EnumDisplaySettingsW(None, -1, mode)
+    return list(struct.unpack_from("II", mode, 172)) if found else None
 
 
 def running(folder):
@@ -299,9 +311,73 @@ class _Settings:
             self._put(path, (span[0] + 1,) * 2, f'["{guid}"]= "{value}"' + ("" if empty else ", "))
 
 
-def _profile(root):
+def _profiles(root):
+    """What Etterna's title screen lists: [{"id", "name", "plays", "arrows", "seconds", "rating", "avatar"}], and "noteskin" (4K)."""
+    base = os.path.join(root, "Save", "LocalProfiles")
+
+    def text(*parts):
+        try:
+            with open(os.path.join(*parts), encoding="utf-8-sig", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    assets, edit, found = text(root, "Save", "Rebirth_settings", "assetsConfig.lua"), _Settings(root), []
+    for profile in sorted(_names(base, True)):
+        xml = text(base, profile, "Etterna.xml").partition("</GeneralData>")[0]
+
+        def number(name):
+            value = re.search(rf"<{name}>(\d+(?:\.\d+)?)</{name}>", xml)
+            return float(value[1]) if value else 0
+
+        name = (re.search(r"(?m)^DisplayName=[ \t]*([^\r\n]*\S)", text(base, profile, "Editable.ini"))
+                or re.search(r"<DisplayName>\s*([^<]*[^<\s])", xml))
+        guid = re.search(r"<Guid>([0-9A-Za-z]+)</Guid>", xml)
+        avatar = guid and re.search(rf'(?<!\w)avatar= \{{[^{{}}]*?(?<!\w)(?:\[")?{guid[1]}(?:"\])?= "([^"]*)"', assets)
+        try:
+            noteskin = edit.get(("mod", profile, "dance", "noteskin"))
+        except (ValueError, OSError):
+            noteskin = None
+        found.append({"id": profile, "name": unescape(name[1], {v: k for k, v in QUOTES.items()}) if name else profile,
+                      "plays": int(number("NumTotalSongsPlayed")), "arrows": int(number("TotalTapsAndHolds")),
+                      "seconds": int(number("TotalSessionSeconds")), "rating": number("PlayerRating"),
+                      "avatar": avatar[1] if avatar and avatar[1].startswith(AVATARS) else AVATARS + "_fallback.png",
+                      "noteskin": noteskin})
+    return found
+
+
+def _new_profile(root, edit, name):
+    """Adds a profile to edit, with the current one's theme settings and modifiers but not its login or scores."""
+    if not isinstance(name, str) or not name.strip() or len(name) > 64 or re.search(r"[\x00-\x1f]", name):
+        raise ValueError("bad profile name")
+    if name.strip().casefold() in {p["name"].casefold() for p in _profiles(root)}:
+        raise ValueError(f"there is an Etterna profile \"{name.strip()}\" already")
+    base = _profile(root)
+    ids = [int(n) for n in _names(os.path.join(root, "Save", "LocalProfiles"), True) if re.fullmatch(r"\d{8}", n)]
+    profile = f"{max(ids, default=-1) + 1:08d}"
+    guid = secrets.token_hex(8)
+    _, text, (start, end) = edit._general(base)
+    mods = re.search(r"(?s)<DefaultModifiers>.*?</DefaultModifiers>", text[start:end])
+    edit.texts[edit._file("Save", "LocalProfiles", profile, "Etterna.xml")][1] = (
+        '<?xml version="1.0" encoding="UTF-8" ?>\n<Stats>\n<GeneralData>\n'
+        f"<DisplayName>{escape(name.strip(), QUOTES)}</DisplayName>\n<Guid>{guid}</Guid>\n"
+        f"{mods[0] if mods else '<DefaultModifiers/>'}\n</GeneralData>\n</Stats>\n")
+    theme = ("Rebirth_settings", "playerConfig.lua")
+    text = edit.texts[edit._file("Save", "LocalProfiles", base, *theme)][1]
+    if text is not None:
+        edit.texts[edit._file("Save", "LocalProfiles", profile, *theme)][1] = re.sub(
+            r'(?<!\w)((?:UserName|PasswordToken)= )"(?:\\.|[^"\\])*"', r'\1""', text, flags=re.S)
+    return profile, guid
+
+
+def _profile(root, wanted=None):
+    """wanted, else the default profile."""
     base = os.path.join(root, "Save", "LocalProfiles")
     names = _names(base, True)
+    if wanted:
+        if wanted not in names:
+            raise ValueError("that Etterna profile is gone; pick another one")
+        return wanted
     try:
         with open(os.path.join(root, "Save", "Preferences.ini"), "rb") as f:
             default = re.search(rb"(?m)^DefaultLocalProfileIDP1=([^\r\n]*)", f.read())
@@ -310,10 +386,9 @@ def _profile(root):
         default = ""
     if default in names:
         return default
-    if len(names) == 1:
-        return names[0]
-    raise ValueError("there are several Etterna profiles and no default one; pick a default profile in Etterna"
-                     if names else "Etterna has no profile yet; start it once")
+    if names:
+        return min(names)  # the one Etterna's title screen starts on
+    raise ValueError("Etterna has no profile yet; start it once")
 
 
 def _current(edit, profile, keys):
@@ -361,18 +436,25 @@ def _current(edit, profile, keys):
     return values
 
 
-def info(root):
+def info(root, wanted=None):
     result = {"found": bool(root), "folder": root, "running": False, "theme": False,
-              "noteskins": {game: [] for game, _ in GAMES.values()}, "can_undo": False, "values": {}}
+              "noteskins": {game: [] for game, _ in GAMES.values()}, "can_undo": False, "values": {}, "profiles": []}
     if not root:
         return result
     edit = _Settings(root)
     try:
-        profile = _profile(root)
+        current = _profile(root)
+    except ValueError:
+        current = None
+    try:
+        profile = _profile(root, wanted)
     except ValueError as error:
         profile, result["problem"] = None, str(error)
     result.update(
         running=running(root),
+        profiles=_profiles(root),
+        current=current,
+        screen=_screen(),
         theme=bool(profile) and os.path.isdir(os.path.join(root, "Themes", "Rebirth")) and os.path.isfile(
             os.path.join(root, "Save", "LocalProfiles", profile, "Rebirth_settings", "playerConfig.lua")),
         noteskins={game: _names(os.path.join(root, "NoteSkins", game), True) for game, _ in GAMES.values()},
@@ -382,15 +464,15 @@ def info(root):
 
 
 def _asset(root, rel):
-    """A path inside NoteSkins/ or Assets/Judgments/."""
+    """A path inside NoteSkins/, Assets/Judgments/ or Assets/Avatars/."""
     path = inside(root, rel)
-    for base in ("NoteSkins", JUDGMENTS):
+    for base in ("NoteSkins", JUDGMENTS, AVATARS):
         top = os.path.normpath(os.path.join(root, base))
         try:
             return inside(top, os.path.relpath(path, top))
         except ValueError:
             pass
-    raise ValueError("only NoteSkins and Assets/Judgments can be read")
+    raise ValueError("only NoteSkins, Assets/Judgments and Assets/Avatars can be read")
 
 
 def read(root, rel):
@@ -500,8 +582,8 @@ def _same(a, b):
     return type(a) is type(b) and a == b
 
 
-def _changes(root, edit, settings, files):
-    """Applies the settings to edit; returns {id: [old, new]} of what really changed."""
+def _changes(root, edit, settings, files, profile=None):
+    """Applies the settings to edit (profile: None for the default one); returns {id: [old, new]} of what really changed."""
     changes = {}
 
     def change(sid, new):
@@ -513,7 +595,6 @@ def _changes(root, edit, settings, files):
     _check(settings)
     keys = settings.get("keyCount")
     game, lanes = GAMES[keys] if keys else (None, [])
-    profile = None
 
     def mine():
         nonlocal profile
@@ -608,15 +689,25 @@ def _closed(root):
         raise ValueError("close Etterna first: it writes its settings back when it closes")
 
 
-def install(root, files, settings, ours=(), remember=lambda hashes: None):
+def install(root, files, settings, ours=(), remember=lambda hashes: None, profile=None, new_profile=None):
     """files: [{"path", "data_b64"}]. settings: see _check. Everything is checked before anything is written.
-    ours: see _files. remember is told the hashes of the judgement images just before they are written."""
+    ours: see _files. remember is told the hashes of the judgement images just before they are written.
+    profile: whose settings, None for the default one. new_profile: the name of one to make instead.
+    Returns the profile's id, None if it did not matter."""
     _closed(root)
     out = _files(root, files, ours)
     top = os.path.normcase(os.path.realpath(os.path.join(root, JUDGMENTS))) + os.sep
     sheets = [hashlib.sha256(data).hexdigest() for path, data in out.items() if os.path.normcase(path).startswith(top)]
     edit = _Settings(root)
-    changes = _changes(root, edit, settings, out)
+    fresh = ()
+    if new_profile is not None:
+        fresh = _new_profile(root, edit, new_profile)
+        profile = fresh[0]
+    elif profile:
+        profile = _profile(root, profile)
+    changes = _changes(root, edit, settings, out, profile)
+    # A new profile has no old settings. An undo leaves it, as it can hold scores by then
+    changes = {sid: change for sid, change in changes.items() if sid.split("|")[1] not in fresh}
     if changes:
         record = _old_settings(root)
         for sid, (old, new) in changes.items():
@@ -624,10 +715,10 @@ def install(root, files, settings, ours=(), remember=lambda hashes: None):
             kept = sid in record and _unchanged(tuple(sid.split("|")), old, record[sid][1])
             record[sid] = [record[sid][0] if kept else old, new]
         out[os.path.join(root, UNDO)] = json.dumps(record, indent=1).encode()
-        out.update(edit.changed())
+    out.update(edit.changed())
     remember(sheets)
     _write_all(out)
-    return True
+    return profile
 
 
 def _restorable(sid, value):

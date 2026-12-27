@@ -30,12 +30,12 @@ async function open({ info = {}, cfg = {}, ini = '', images = {}, api = {} } = {
         ...Object.fromEntries(['mania-note1', 'mania-note2', 'mania-hit300', 'mania-hit0'].map(n => [`${n}.png`, img])),
         ...images
     });
-    const sent = { install: [], undo: 0, zip: [] };
+    const sent = { install: [], undo: 0, zip: [], asked: [], to: [] };
     const state = { ...INFO, ...info };
     run('(api) => { window.pywebview = { api }; }')({
-        etterna_info: async () => ({ ...state }),
+        etterna_info: async p => { sent.asked.push(p); return { ...state }; },
         osu_settings: async () => ({ ...CFG, ...cfg }),
-        etterna_install: async (files, settings) => { sent.install.push({ files, settings }); state.can_undo = true; return true; },
+        etterna_install: async (files, settings, ...to) => { sent.install.push({ files, settings }); sent.to.push(to); state.can_undo = true; return true; },
         etterna_undo: async () => { sent.undo++; state.can_undo = false; return { restored: ['CMod', 'NoteFieldX', 'NoteFieldY'], left: ['ReceptorSize'] }; },
         ...api
     });
@@ -127,7 +127,7 @@ test('while Etterna is open, only the ZIP can be saved', async () => {
     const page = await open({ info: { running: true } });
     assert.match(page.bar(), /Etterna is open\. Close it first\./);
     assert.match(page.buttons(), /<button class="btn" onclick="saveNoteskin\(\)">Save as ZIP/);
-    assert.match(page.buttons(), /class="btn primary" disabled onclick="setUpEtterna\(\)"/);
+    assert.match(page.buttons(), /class="btn primary" disabled onclick="askProfile\(\)"/);
 });
 
 test('without Etterna the ZIP is the main button and holds the files of the rows that are on', async () => {
@@ -178,10 +178,10 @@ test('an UpsideDown skin sends upscroll; with that row off Etterna\'s own direct
     assert.match(page.hint('speed'), /, upscroll$/);
     let call = await page.install();
     assert.equal(call.settings.Reverse, false);
-    assert.equal(page.run('S.et.key'), '[4,true,false]');
+    assert.equal(page.run('S.et.key'), '[4,true,false,false]');
 
     await page.set('S.et.on.speed = false');
-    assert.equal(page.run('S.et.key'), '[4,false,false]');
+    assert.equal(page.run('S.et.key'), '[4,false,false,false]');
     call = await page.install();
     assert.equal(call.settings.Reverse, undefined);
     assert.equal(call.settings.NoteFieldY, page.run(
@@ -318,4 +318,118 @@ test('a lane cover and Etterna\'s own lane spacing: a note, and the preview show
     assert.deepEqual([note(), gap()], [false, 0]);
     await page.set('S.et.on.pos = false');
     assert.ok(note() && gap() < -6);
+});
+
+test('the profile popup: which one to override, or a new one with its name ready', async () => {
+    const stats = { plays: 1, arrows: 1234, seconds: 3725, rating: 21.504, avatar: 'Assets/Avatars/a.png', noteskin: 'arrows' };
+    const profiles = [{ id: '00000000', name: 'Me', ...stats }];
+    const values = { 4: { ...NOW, ScreenZoom: 1 } };
+    const page = await open({ info: { screen: [1920, 1080], values, profiles, current: '00000000' }, api: {
+        etterna_read: async () => null,
+        etterna_install: async (files, settings, ...to) => {
+            page.sent.to.push(to);
+            if (!to[1]) return to[0];
+            profiles.push({ id: '00000001', name: to[1], ...stats });
+            return '00000001';
+        }
+    } });
+    const ask = () => {
+        page.run('askProfile()');
+        const list = [...page.run("$('ppList').innerHTML").matchAll(/value="([^"]*)"( checked)?>.*?<b>(.*?)<\/b>/g)];
+        return [list.map(m => (m[2] ? '*' : '') + m[1] + ': ' + m[3]), page.run("$('ppName').value")];
+    };
+    const setUp = async (profile, name = '') => {
+        page.run('(profile, newName) => { Object.assign(S.et, { profile, newName }); }')(profile, name);
+        await page.run('setUpEtterna()');
+        return page.sent.to.at(-1);
+    };
+    assert.match(page.buttons(), /onclick="askProfile\(\)"/);
+    assert.deepEqual(ask(), [['*00000000: Me (current)'], 'Test skin']);
+    assert.match(page.run("$('ppList').innerHTML"), /1 play<br>1234 arrows smashed<br>01:02:05 playtime.*rating: 21\.50<br>Noteskin: arrows/);
+    assert.deepEqual(await setUp('00000000'), [null, null]);
+
+    await page.set("S.et.small = '1280×720'");
+    assert.deepEqual(ask(), [['*00000000: Me (current)'], 'Test skin 1280x720']);
+    assert.deepEqual(await setUp('new', 'Test skin 1280x720'), [null, 'Test skin 1280x720']);
+    assert.match(page.bar(), /pick the profile “Test skin 1280x720” and play a 4K song/);
+    assert.doesNotMatch(page.buttons(), /undoEtterna/, 'a new profile has nothing to put back');
+    assert.equal(page.sent.asked.at(-1), '00000001', 'its own values are shown');
+    assert.deepEqual(ask(), [['00000000: Me (current)', '*00000001: Test skin 1280x720'], 'Test skin 1280x720 2']);
+    assert.deepEqual(await setUp('00000001'), ['00000001', null]);
+
+    // Full size for the other profile: the noteskin is shared, so it keeps the borders the small one needs
+    await page.set("S.et.small = ''");
+    assert.deepEqual(await setUp('00000000'), [null, null]);
+    assert.match(page.bar(), /pick the profile “Me”/);
+    assert.equal(page.run('etZoom(etOn(etBlocked()))'), 1);
+    assert.ok(page.run("S.et.result.files.some(f => (f.text || '').includes('LoadingScreen'))"));
+
+    // A name that is taken is not made twice
+    page.run("$('ppNew').checked = true; $('ppName').value = 'me'; sayProfile()");
+    assert.match(page.run("$('ppHint').textContent"), /“Me” exists already/);
+});
+
+test('osu!\'s speed is followed while the app is open', async () => {
+    const cfg = {};
+    const page = await open({ info: { screen: [1920, 1080], values: { 4: { ...NOW, ScreenZoom: 1 } } }, cfg });
+    await page.set("S.et.small = '1280×720'");
+    cfg.ManiaSpeed = '24';
+    await page.run('watchOsu()');
+    assert.match(page.run("$('slowText').innerHTML"), /24 → <b>16<\/b>.*F3 8 times/);
+    assert.match(page.hint('speed'), /^Speed 24 becomes/);
+    cfg.ManiaSpeed = ''; // half-written file: the last known speed stays
+    await page.run('watchOsu()');
+    assert.match(page.hint('speed'), /^Speed 24 becomes/);
+});
+
+test('play smaller: the screen\'s own size, the theme\'s zoom and black borders, and back again', async () => {
+    const values = { 4: { ...NOW, ScreenZoom: 1 } };
+    const page = await open({ info: { screen: [1920, 1080], values } });
+    const borders = call => call.files.some(f => f.path.endsWith('Over Receptor.lua') && atob(f.data_b64).includes('LoadingScreen'));
+    const list = () => [...page.run("$('selEtSmall').innerHTML").matchAll(/value="([^"]*)"/g)].map(m => m[1]);
+    assert.deepEqual(list(), ['', '1600×900', '1440×900', '1366×768', '1280×720', '1024×576']);
+    assert.equal(page.run("$('slowText').innerHTML"), '');
+    let call = await page.install();
+    assert.deepEqual([call.settings.DisplayWidth, call.settings.DisplayHeight, call.settings.ScreenZoom, borders(call)], [1600, 900, 1, false]);
+    const { NoteFieldX, CMod } = call.settings;
+
+    await page.set("S.et.small = '1280×720'");
+    assert.equal(page.hint('screen'), 'Looks like 1280×720 on your 1920×1080');
+    assert.match(page.run("$('slowText').innerHTML"), /1280×720.*30 → <b>20<\/b>.*F3 10 times/);
+    call = await page.install();
+    assert.deepEqual([call.settings.DisplayWidth, call.settings.DisplayHeight, call.settings.ScreenZoom, borders(call)], [1920, 1080, 0.666667, true]);
+    assert.deepEqual([call.settings.NoteFieldX, call.settings.CMod], [NoteFieldX, CMod], 'the zoom scales these too');
+    await page.set("S.et.small = '1440×900'"); // a 16:10 look while osu! is at 16:9
+    assert.ok(Math.abs((await page.install()).settings.NoteFieldX - NoteFieldX - 240 * (16 / 9 - 1.6)) < 0.02);
+    await page.set("S.et.small = '1280×720'");
+
+    // osu! at 16:10 now, but a 16:9 look: placed as osu! would at the look's size, not at its own
+    const narrow = await open({ info: { screen: [1920, 1080], values }, cfg: { Width: '1440' } });
+    assert.ok(Math.abs((await narrow.install()).settings.NoteFieldX - NoteFieldX - 240 * (16 / 9 - 1.6)) < 0.02);
+    await narrow.set("S.et.small = '1440×900'");
+    assert.ok(Math.abs((await narrow.install()).settings.NoteFieldX - NoteFieldX - 240 * (16 / 9 - 1.6)) < 0.02);
+    await narrow.set("S.et.small = '1280×720'");
+    assert.equal((await narrow.install()).settings.NoteFieldX, NoteFieldX);
+
+    // Without the noteskin or its position there are no borders to rely on: the plain screen size again
+    for (const row of ['notes', 'pos']) {
+        await page.set(`S.et.on.${row} = false`);
+        assert.equal(page.run("$('selEtSmall').disabled"), true);
+        call = await page.install();
+        assert.deepEqual([call.settings.DisplayWidth, call.settings.ScreenZoom], [1600, 1]);
+        await page.set(`S.et.on.${row} = true`);
+    }
+    // Screen size left alone: Etterna stays small, so a new noteskin keeps its borders
+    values[4].ScreenZoom = 0.666667;
+    await page.set('S.et.on.screen = false');
+    call = await page.install();
+    assert.deepEqual([call.settings.ScreenZoom, borders(call)], [undefined, true]);
+
+    // A theme without the setting, or an unknown screen: no choice
+    for (const info of [{ screen: [1920, 1080] }, { values, screen: null }]) {
+        const none = await open({ info });
+        await none.set("S.et.small = '1280×720'");
+        assert.ok(none.run("$('smallRow').classList.contains('hidden')"));
+        assert.equal((await none.install()).settings.DisplayWidth, 1600);
+    }
 });

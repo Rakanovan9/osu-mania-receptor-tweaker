@@ -19,10 +19,12 @@ function feJob() {
     return { folder: info.folder, keys, game, v, names, name, known, place: known && FE.place, upscroll: v.Reverse === false, judgement: v.Judgment || '' };
 }
 
-// Etterna's settings as osu!'s, with HitPosition a whole number inside osu!'s own limits
+// Etterna's settings as osu!'s. osu! ignores positions with decimals; HitPosition also has limits
 function fePlace({ v, keys }, noteHeight) {
     const { values, notes } = toOsuSettings(v, noteHeight, keys);
-    if (values.ini.HitPosition) values.ini.HitPosition = String(Math.round(Math.min(480, Math.max(240, +values.ini.HitPosition))));
+    for (const name of ['HitPosition', 'ScorePosition', 'ComboPosition'])
+        if (values.ini[name]) values.ini[name] = String(Math.round(+values.ini[name]));
+    if (values.ini.HitPosition) values.ini.HitPosition = String(Math.min(480, Math.max(240, +values.ini.HitPosition)));
     return { ...values, notes };
 }
 const feWidth = job => saneWidth(parseFloat(fePlace(job, 64).ini.ColumnWidth));
@@ -101,6 +103,19 @@ function feTrim(files) {
         out.getContext('2d').drawImage(canvas, (w - canvas.width) / 2, (h - canvas.height) / 2);
         return out;
     });
+}
+
+// What osu! would draw around the lanes from its default skin, unless the skin has its own: saved as a clear pixel.
+const FE_BLANK = ['mania-stage-left', 'mania-stage-right', 'mania-stage-bottom', 'mania-stage-light', 'mania-stage-hint',
+    'mania-warningarrow', 'lightingN', 'lightingL', 'comboburst-mania', 'scorebar-bg'];
+
+// The health bar: a plain white strip. osu! stands it up beside the lanes at 0.7 of its size and cuts it as health drops.
+function feHealth() {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 20 });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return { path: 'scorebar-colour@2x.png', canvas };
 }
 
 function setFromEtterna({ name, ...choice }) {
@@ -206,7 +221,9 @@ function renderFromEtterna() {
 async function feOsk(result, judgements) {
     const zip = new JSZip();
     zip.file('skin.ini', result.ini.bytes());
-    for (const { path, canvas } of [...result.files, ...judgements]) {
+    const blank = await canvasBytes(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }));
+    for (const name of FE_BLANK) zip.file(`${name}.png`, blank);
+    for (const { path, canvas } of [...result.files, ...judgements, feHealth()]) {
         const half = document.createElement('canvas');
         half.width = Math.max(1, Math.round(canvas.width / 2));
         half.height = Math.max(1, Math.round(canvas.height / 2));

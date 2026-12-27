@@ -540,3 +540,17 @@ test('stage-bottom lane cover: 7K targets Key7 and noteskinToOsu still reads our
     assert.strictEqual(back.keys, 4);
     assert.ok(back.files.length > 0);
 });
+
+test('borders for a smaller play screen: only when asked for, past the top and bottom, and only in play', async () => {
+    const quads = res => [...file(res, 'Fallback Over Receptor.lua').text.matchAll(
+        /Condition = sButton == "(\w+)" and \(Var "LoadingScreen" or ""\):find\("Gameplay"\) ~= nil and small,\s+InitCommand = function\(self\) self:zoomto\(10000, 10000\):y\(([^)]+)\)/g)]
+        .map(m => [m[1], +m[2]]);
+    assert.deepStrictEqual(quads(await convert(await skin(INI4))), []);
+    // Notes 32 units tall on HitPosition 400: the receptors' center is 384 from the top, 96 in upscroll
+    assert.deepStrictEqual(quads(await convert(await skin(INI4), 4, { borders: true })), [['Right', -384 - 5000], ['Right', 96 + 5000]]);
+    assert.deepStrictEqual(quads(await convert(await skin(INI4), 4, { borders: true, upscroll: true })), [['Right', -96 - 5000], ['Right', 384 + 5000]]);
+    assert.match(file(await convert(await skin(INI4), 4, { borders: true }), 'Fallback Over Receptor.lua').text, /^local config = .*\nlocal small = .*\["4K"\].*ScreenZoom or 1\) < 1\n/);
+    // Receptors under the notes: the borders still get their layer
+    const under = await convert(await skin(INI4 + 'KeysUnderNotes: 1\n'), 4, { borders: true });
+    assert.ok(!under.over && quads(under).length === 2 && file(under, 'NoteSkin.lua').text.includes('Fallback Over Receptor'));
+});

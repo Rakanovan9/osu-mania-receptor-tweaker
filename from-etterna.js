@@ -577,11 +577,12 @@ async function noteskinToOsu(src, game, name, { columnWidth = 64, hitPosition = 
     }
     if (skin.rules.unsure) general.add('Its NoteSkin.lua picks images in ways this app can\'t read in full; check the result.');
     general.add('Explosions, mines, lifts, rolls, judgments and sounds are not carried over.');
+    general.add('osu!\'s own stage borders and lights are hidden, and its health bar is plain white.');
 
     const each = (n, v) => Array(n).fill(v).join(',');
     const section = [
         '[Mania]', `Keys: ${keys}`, `ColumnStart: ${fmt((480 * 16 / 9 - keys * columnWidth) / 2)}`, `HitPosition: ${fmt(hitPosition)}`,
-        `ColumnWidth: ${each(keys, fmt(columnWidth))}`, 'KeysUnderNotes: 1', `ColumnLineWidth: ${each(keys + 1, 0)}`,
+        `ColumnWidth: ${each(keys, fmt(columnWidth))}`, 'KeysUnderNotes: 1', 'JudgementLine: 0', `ColumnLineWidth: ${each(keys + 1, 0)}`,
         ...lanes.map((_, i) => `Colour${i + 1}: 0,0,0,255`), ...lines
     ].join('\n') + '\n';
     const notes = [...said].map(([text, who]) => {
