@@ -4,9 +4,19 @@
 
 // This side's own state. keys: null until 4K / 7K is picked here. picked: noteskin per key mode. id: the latest build.
 // sheet: the converted judgement images ({ of: Etterna's path, files, notes } or { of, error }).
-const FE = { keys: null, picked: {}, colour: 0, judge: true, place: true, id: 0, key: '', result: null, error: '', colours: null, sheet: null };
+const FE = {
+    keys: null, picked: {}, colour: 0, judge: true, place: true,
+    skinName: null, profile: '',
+    id: 0, key: '', result: null, error: '', colours: null, sheet: null,
+    err: '', saving: false
+};
 
 const feKeys = () => FE.keys || (S.skin?.keys === 7 ? 7 : 4);
+const feErrText = e => typeof errorText === 'function' ? errorText(e) : (e && e.message ? e.message : String(e));
+const feCleanName = s => String(s ?? '').replace(/[\r\n]+/g, ' ').trim();
+const feExportName = job => feCleanName(FE.skinName) || job.name;
+const feCanInstall = () => typeof window.pywebview?.api?.install_osu_skin === 'function'
+    && typeof LIB !== 'undefined' && LIB.state === 'list';
 
 // What the screen is about, from Etterna's settings and the choices made here
 function feJob() {
@@ -119,7 +129,17 @@ function feHealth() {
 }
 
 function setFromEtterna({ name, ...choice }) {
-    if (name !== undefined) FE.picked[feKeys()] = name;
+    FE.err = '';
+    if (choice.profile !== undefined) {
+        FE.picked = {};
+        FE.colour = 0;
+        FE.skinName = null;
+    }
+    if (name !== undefined) {
+        FE.picked[feKeys()] = name;
+        FE.skinName = null;
+    }
+    if (choice.keys !== undefined) FE.skinName = null;
     if (name !== undefined || choice.keys) FE.colour = 0;
     Object.assign(FE, choice);
     update();
@@ -148,8 +168,9 @@ function renderFromEtterna() {
     }
     const job = feJob();
     const { keys, v, name } = job;
-    // Everything the images and skin.ini are made from
-    const key = JSON.stringify([job.folder, keys, name, FE.colour, job.place, v]);
+    const exportName = feExportName(job);
+    // Everything the images and skin.ini are made from (exportName only renames on export)
+    const key = JSON.stringify([job.folder, FE.profile || S.et.asked || '', keys, name, FE.colour, job.place, v]);
     if (!name) {
         FE.id++; // a build still running is for another key mode
         Object.assign(FE, { key: '', result: null, error: `Etterna has no ${keys}K noteskins.` });
@@ -157,11 +178,19 @@ function renderFromEtterna() {
     const { result, error } = FE;
 
     $('etFromFolder').textContent = job.folder;
+    const profiles = S.et.info?.profiles || [];
+    show('etFromProfileRow', profiles.length > 1);
+    const profSelect = $('selEtFromProfile');
+    setHtml(profSelect, profiles.map(p =>
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.id === S.et.info.current ? ' (current)' : ''}</option>`).join(''));
+    profSelect.value = FE.profile || S.et.info?.current || '';
     [4, 7].forEach(k => $(`etKeys${k}`).setAttribute('aria-pressed', k === keys));
     const select = $('selEtSkin');
     setHtml(select, job.names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join(''));
     select.value = name;
     select.disabled = !name;
+    const nameInput = $('inEtFromName');
+    if (document.activeElement !== nameInput) nameInput.value = FE.skinName ?? name;
 
     const colours = FE.colours?.of === `${keys} ${name}` && !error ? FE.colours.list : [];
     show('etColour', colours.length > 1);
@@ -210,27 +239,51 @@ function renderFromEtterna() {
     show('apply', false);
     setHtml($('confirm'), '');
     $('barNote').className = 'err';
-    setHtml($('barNote'), '');
-    barSay(`Save “${name}” as a new osu! skin for ${keys}K`, 'Open the .osk file and osu! adds it. Your other skins are not changed.');
-    setHtml($('barActions'), `<button class="btn primary"${result ? '' : ' disabled'} onclick="saveOsk()">Save osu! skin</button>`);
+    setHtml($('barNote'), escapeHtml(FE.err));
+    const canInstall = feCanInstall();
+    const ready = result && !FE.saving;
+    barSay(
+        canInstall ? `Add “${exportName}” as an osu! skin for ${keys}K` : `Save “${exportName}” as a new osu! skin for ${keys}K`,
+        canInstall
+            ? 'Adds a new folder to osu!’s Skins folder. Press Ctrl+Alt+Shift+S in osu! to see it, or save a .osk file.'
+            : 'Open the .osk file and osu! adds it. Your other skins are not changed.'
+    );
+    setHtml($('barActions'), canInstall
+        ? `<button class="btn"${ready ? '' : ' disabled'} onclick="saveOsk()">Save as .osk</button>` +
+          `<button class="btn primary"${ready ? '' : ' disabled'} onclick="installOsk()">Install to osu!</button>`
+        : `<button class="btn primary"${ready ? '' : ' disabled'} onclick="saveOsk()">Save osu! skin</button>`);
     if (result) drawFromEtterna();
 }
 
-// The .osk: a ZIP with skin.ini, the noteskin's images and the judgements. osu! uses "@2x" images only on screens
-// 800 px tall or more, so each gets a half-size one too.
-async function feOsk(result, judgements) {
-    const zip = new JSZip();
-    zip.file('skin.ini', result.ini.bytes());
+// Clones skin.ini bytes with [General] Name updated to exportName (single-line)
+function feSkinIniBytes(result, exportName) {
+    const ini = new SkinIni(result.ini.bytes());
+    const gen = ini.sections().find(s => s[0].toLowerCase() === 'general');
+    if (gen) ini.set(gen.slice(1), 'Name', feCleanName(exportName) || result.name);
+    return ini.bytes();
+}
+
+// The files inside the osu! skin: skin.ini, blank defaults, the noteskin's images, judgements and health bar.
+// osu! uses "@2x" images only on screens 800 px tall or more, so each gets a half-size one too.
+async function feExportFiles(result, judgements, exportName) {
+    const files = [{ path: 'skin.ini', bytes: feSkinIniBytes(result, exportName) }];
     const blank = await canvasBytes(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }));
-    for (const name of FE_BLANK) zip.file(`${name}.png`, blank);
+    for (const name of FE_BLANK) files.push({ path: `${name}.png`, bytes: blank });
     for (const { path, canvas } of [...result.files, ...judgements, feHealth()]) {
         const half = document.createElement('canvas');
         half.width = Math.max(1, Math.round(canvas.width / 2));
         half.height = Math.max(1, Math.round(canvas.height / 2));
         half.getContext('2d').drawImage(canvas, 0, 0, half.width, half.height);
-        zip.file(path, await canvasBytes(canvas));
-        zip.file(path.replace('@2x.png', '.png'), await canvasBytes(half));
+        files.push({ path, bytes: await canvasBytes(canvas) });
+        files.push({ path: path.replace('@2x.png', '.png'), bytes: await canvasBytes(half) });
     }
+    return files;
+}
+
+// The .osk: a ZIP with the same files installOsk() writes directly into osu!'s Skins folder.
+async function feOsk(result, judgements, exportName) {
+    const zip = new JSZip();
+    for (const { path, bytes } of await feExportFiles(result, judgements, exportName)) zip.file(path, bytes);
     return zip.generateAsync({ type: 'blob' });
 }
 
@@ -238,14 +291,43 @@ async function saveOsk() {
     const result = FE.result;
     if (!result || FE.saving) return;
     FE.saving = true; // no second Save dialog
-    const sheet = $('chkEtJudge').checked && FE.sheet?.of === feJob().judgement ? FE.sheet.files : [];
-    const name = `${result.name}.osk`;
+    FE.err = '';
+    update();
+    const job = feJob();
+    const exportName = feExportName(job);
+    const sheet = $('chkEtJudge').checked && FE.sheet?.of === job.judgement ? FE.sheet.files : [];
+    const name = `${cleanStem(exportName) || result.name}.osk`;
     try {
-        if (await downloadBlob(await feOsk(result, sheet), name)) showToast(`Saved ${name}`);
+        if (await downloadBlob(await feOsk(result, sheet, exportName), name)) showToast(`Saved ${name}`);
     } catch (e) {
-        showToast(`Could not save the skin: ${e && e.message ? e.message : e}`);
+        FE.err = `Could not save the skin: ${feErrText(e)}`;
     } finally {
         FE.saving = false;
+        update();
+    }
+}
+
+async function installOsk() {
+    const result = FE.result;
+    const api = window.pywebview?.api;
+    if (!result || FE.saving || typeof api?.install_osu_skin !== 'function') return;
+    FE.saving = true;
+    FE.err = '';
+    update();
+    const job = feJob();
+    const exportName = feExportName(job);
+    const sheet = $('chkEtJudge').checked && FE.sheet?.of === job.judgement ? FE.sheet.files : [];
+    try {
+        const files = await feExportFiles(result, sheet, exportName);
+        const sent = files.map(({ path, bytes }) => ({ path, data_b64: bytesToB64(bytes) }));
+        const res = await api.install_osu_skin(exportName, sent);
+        showToast(`Installed “${res?.name || exportName}” to osu! Skins`);
+        if (typeof refreshSkins === 'function') refreshSkins();
+    } catch (e) {
+        FE.err = `Could not install the skin: ${feErrText(e)}`;
+    } finally {
+        FE.saving = false;
+        update();
     }
 }
 
@@ -314,6 +396,13 @@ function drawFromEtterna() {
     });
 }
 
+$('selEtFromProfile').addEventListener('change', e =>
+    setFromEtterna({ profile: e.target.value === S.et.info?.current ? '' : e.target.value }));
+$('inEtFromName').addEventListener('input', e => {
+    FE.skinName = e.target.value;
+    FE.err = '';
+    update();
+});
 $('selEtSkin').addEventListener('change', e => setFromEtterna({ name: e.target.value }));
 $('etSwatches').addEventListener('change', e => setFromEtterna({ colour: +e.target.value }));
 $('chkEtJudge').addEventListener('change', e => setFromEtterna({ judge: e.target.checked }));

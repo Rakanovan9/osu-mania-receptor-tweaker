@@ -67,7 +67,7 @@ Open a skin, go to **Etterna**, pick what to take along, close Etterna and press
 - **Stretched LNs** (`NoteBodyStyle: 0`) stay stretched.
 - **Receptors** are drawn over the notes, as in osu!, or under them if the skin sets `KeysUnderNotes: 1`.
 
-**Play smaller** makes a fullscreen Etterna look like a lower resolution: pick a size such as 1280×720, and black borders fill the rest of the screen, as with osu!'s letterboxing. The notes slow down to match, and the app warns you which scroll speed to use in an osu! skin shrunk to that size, from osu!'s current speed. Etterna itself runs at your screen's own size. Only playing gets smaller, not the menus.
+**Play smaller** makes a fullscreen Etterna look like a lower resolution: pick a size such as 1280×720, and black borders fill the rest of the screen, as with osu!'s letterboxing. The notes slow down to match, and the app warns you which scroll speed to use in an osu! skin shrunk to that size (remembering your normal osu! speed so lowering it doesn't double-lower the suggestion or Etterna's CMod). You can also click **Make 1280×720 osu! skin** to create a shrunk copy of the open osu! skin directly in `osu!\Skins` with black borders. Etterna itself runs at your screen's own size. Only playing gets smaller, not the menus.
 
 **Set up Etterna** asks which Etterna profile to override, or makes a new one with a name you can edit. A new profile keeps your own settings and scores untouched: it has its own noteskin, positions, speed, scores and login, and you pick it on Etterna's title screen. Screen size and keys are shared by all profiles.
 
@@ -75,7 +75,7 @@ With notes falling down, Etterna shows only the head of a hold that is shorter t
 
 ### Etterna → osu!
 
-Pick a noteskin and a note colour (osu! can't color notes by beat), then **Save osu! skin** and open the `.osk` file. osu!'s default stage borders, key light and hit lighting are hidden, and the health bar is a plain white one. Noteskins made of 3D models can't be converted. Scroll speed, screen size and keys are shown for you to set in osu! yourself.
+Pick an Etterna profile (when you have more than one), a noteskin, a note colour (osu! can't color notes by beat), and an optional skin name, then **Install to osu!** (or **Save as .osk**). osu!'s default stage borders, key light and hit lighting are hidden, and the health bar is a plain white one. Noteskins made of 3D models can't be converted. Scroll speed, screen size and keys are shown for you to set in osu! yourself.
 
 ## Run
 

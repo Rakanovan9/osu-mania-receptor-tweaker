@@ -15,6 +15,7 @@
     <script src="from-etterna.js" defer></script>
     <script src="from-etterna-ui.js" defer></script>
     <script src="skins.js" defer></script>
+    <script src="shrink-osu.js" defer></script>
     <style>
         :root {
             color-scheme: dark;
@@ -122,8 +123,9 @@
             padding: 8px 24px;
             background: var(--panel);
         }
-        h1 { font-size: 16px; }
+        h1 { font-size: 16px; display: flex; align-items: baseline; gap: 8px; }
         .brand { background: none; border: 0; padding: 0; font-weight: 600; color: var(--text); white-space: nowrap; }
+        #appVer { font-size: 12px; font-weight: 400; color: var(--muted-quiet); white-space: nowrap; }
         .tabs { display: flex; gap: 8px; }
         .tab { padding: 7px 16px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
         .tab:hover { color: var(--text); }
@@ -279,14 +281,14 @@
 
         #etPanel, #etTo, #etFrom { gap: 16px; }
         #etPanel .views button { padding-inline: 12px; white-space: nowrap; }
-        #etPanel label[for="inEtName"] { display: block; margin-bottom: 4px; }
+        #etPanel label[for="inEtName"], #etPanel label[for="inEtFromName"], #etPanel label[for="selEtFromProfile"] { display: block; margin-bottom: 4px; }
         #etPanel input[type="text"] { width: 100%; padding: 6px 12px; }
         #etPanel h2 { margin-top: 16px; }
         #etPanel h2:first-child { margin-top: 0; }
         #etNotes { color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
         .etfolder { color: var(--text-body); overflow-wrap: anywhere; }
         #etFrom .views button { padding: 4px 12px; }
-        #selEtSkin { width: 100%; padding: 6px 8px; }
+        #selEtSkin, #selEtFromProfile { width: 100%; padding: 6px 8px; }
         #etColour legend { margin-bottom: 8px; padding: 0; }
         #etSwatches { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
         #etSwatches input { appearance: none; width: 26px; height: 26px; margin: 0; border: 2px solid transparent; border-radius: 50%; background: var(--c); background-clip: content-box; padding: 0; cursor: pointer; }
@@ -389,6 +391,7 @@
             z-index: 50;
         }
         #toast.show { opacity: 1; }
+        #toast.sticky { border-color: var(--error); color: var(--error); pointer-events: auto; cursor: pointer; }
 
         /* Etterna profile popup */
         #pickProfile { width: 580px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--text-body); }
@@ -414,7 +417,18 @@
         #slowDown::backdrop { background: rgba(0, 0, 0, 0.55); }
         #slowDown h2 { margin: 0 0 8px; }
         .slowto { margin: 12px 0; color: var(--text); font-size: 32px; line-height: 40px; }
+        .slowbase { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: var(--text-body); }
         #slowDown form { margin-top: 20px; }
+
+        /* Shrunk osu! skin dialog */
+        #smallOsuRow { display: flex; flex-direction: column; gap: 6px; margin-top: -6px; }
+        #smallOsuDialog { width: 380px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--muted); }
+        #smallOsuDialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+        #smallOsuDialog h2 { margin: 0 0 8px; }
+        #smallOsuDialog label { display: block; margin: 14px 0 6px; color: var(--text-body); }
+        #smallOsuDialog input[type="text"] { width: 100%; }
+        #smallOsuErr { margin: 10px 0 0; min-height: 18px; }
+        #smallOsuDialog .ppfoot { margin-top: 16px; }
 
         /* Backups dialog */
         #backups { width: 600px; max-width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--panel); color: var(--text-body); line-height: 20px; }
@@ -465,7 +479,7 @@
 <body>
 
     <header class="topbar">
-        <h1><button class="brand" onclick="goStart()" title="Start screen">Receptor Fixer</button></h1>
+        <h1><button class="brand" onclick="goStart()" title="Start screen">Receptor Fixer</button><span id="appVer" hidden></span></h1>
         <div class="tabs" id="tabs" role="tablist" aria-label="Tool">
             <button class="tab" role="tab" id="tab-convert" onclick="setMode('convert')" title="Move a receptor to new skin.ini values, for example HitPosition 467 → 432">Tweak</button>
             <button class="tab" role="tab" id="tab-make" onclick="setMode('make')" title="Turn a square image into a receptor for your ColumnWidth and HitPosition">Make</button>
@@ -815,6 +829,10 @@
                         <span><label for="selEtSmall">Play smaller</label><span class="hint" id="hintEtSmall"></span></span>
                         <select id="selEtSmall" aria-describedby="hintEtSmall"></select>
                     </div>
+                    <div id="smallOsuRow" class="hidden">
+                        <button class="btn" id="btnSmallOsu" onclick="openSmallOsuDialog()">Make shrunk osu! skin</button>
+                        <span class="hint" id="hintSmallOsu"></span>
+                    </div>
                     <div class="switch-row">
                         <span><label for="chkEt-keys">Keys</label><span class="hint" id="hintEt-keys"></span></span>
                         <input type="checkbox" role="switch" id="chkEt-keys" aria-describedby="hintEt-keys">
@@ -829,11 +847,19 @@
                 <div id="etFrom">
                     <h2>Etterna noteskin</h2>
                     <p class="etfolder">From <span id="etFromFolder"></span> <button class="link" onclick="chooseEtterna()">Change</button></p>
+                    <div id="etFromProfileRow" class="hidden">
+                        <label for="selEtFromProfile">Profile</label>
+                        <select id="selEtFromProfile" aria-label="Etterna profile"></select>
+                    </div>
                     <div class="views" role="group" aria-label="Key mode">
                         <button id="etKeys4" onclick="setFromEtterna({ keys: 4 })">4K</button>
                         <button id="etKeys7" onclick="setFromEtterna({ keys: 7 })">7K</button>
                     </div>
                     <select id="selEtSkin" aria-label="Noteskin"></select>
+                    <div>
+                        <label for="inEtFromName">Skin name</label>
+                        <input type="text" id="inEtFromName" spellcheck="false">
+                    </div>
                     <fieldset id="etColour">
                         <legend>Note colour</legend>
                         <div id="etSwatches"></div>
@@ -963,7 +989,25 @@
     <dialog id="slowDown" aria-labelledby="slowTitle" aria-describedby="slowText">
         <h2 id="slowTitle">Change your osu! scroll speed</h2>
         <div id="slowText"></div>
+        <div class="slowbase">
+            <label for="inNormalSpeed">Normal osu! speed</label>
+            <input type="number" id="inNormalSpeed" min="1" max="40" step="1">
+        </div>
         <form method="dialog"><button class="btn primary">Got it</button></form>
+    </dialog>
+
+    <dialog id="smallOsuDialog" aria-labelledby="smallOsuTitle">
+        <form id="smallOsuForm" method="dialog">
+            <h2 id="smallOsuTitle">Make shrunk osu! skin</h2>
+            <p id="smallOsuDesc"></p>
+            <label for="inSmallOsuName">New skin name</label>
+            <input type="text" id="inSmallOsuName" maxlength="80" spellcheck="false">
+            <p class="err" id="smallOsuErr" role="status"></p>
+            <div class="ppfoot">
+                <button type="button" class="btn" onclick="$('smallOsuDialog').close()">Cancel</button>
+                <button type="submit" class="btn primary" id="btnSmallOsuGo">Create skin</button>
+            </div>
+        </form>
     </dialog>
 
     <script>
@@ -998,8 +1042,10 @@
                 way: 'to', info: null, cfg: {}, read: 0, on: { notes: true, judge: true, pos: true, speed: true, screen: true, keys: false }, swap: false,
                 profile: null, newName: '', // the Etterna profile to set up: an id or 'new'; null until one is picked
                 small: '', // the screen size Etterna's play screen should look like, e.g. '1280×720'
+                normalSpeed: null, // remembered normal (full-size) osu! scroll speed
                 id: 0, key: '', rec: null, built: false, result: null, osu: null, judge: null, combo: null, error: '', err: '', done: null
             },
+            saveErr: '',
             resize: 'sharp',   // 'sharp' (Lanczos) | 'smooth' (browser bilinear) | 'nearest'
             sharpen: 0,        // unsharp-mask amount applied after resizing
             skin: null,        // the open skin folder (see "Skin folder"), shared by all tools
@@ -2563,29 +2609,39 @@
             const r = compute();
             if (!r) return;
             const o = r.outputs[i];
-            if (await downloadBlob(await canvasToBlob(renderOutput(o)), o.name)) showToast(`Saved ${o.name}`);
+            clearSaveError();
+            try {
+                if (await downloadBlob(await canvasToBlob(renderOutput(o)), o.name)) showToast(`Saved ${o.name}`);
+            } catch (e) {
+                reportSaveError(`Could not save ${o.name}: ${errorText(e)}`);
+            }
         }
 
         async function saveAll() {
             const r = compute();
             if (!r) return;
-            const files = r.outputs.map(o => ({ name: o.name, canvas: renderOutput(o) }));
-            if (S.cover.on) {
-                const total = coverStage().total;
-                ['1x', '2x'].forEach(t => files.push({ name: coverFileName(COVER_NAME, t), canvas: coverCanvas(total, t) }));
-            }
-            const blobs = await Promise.all(files.map(f => canvasToBlob(f.canvas)));
-            if (window.JSZip) {
-                const zip = new JSZip();
-                files.forEach((f, i) => zip.file(f.name, blobs[i]));
-                const name = r.zipName;
-                if (await downloadBlob(await zip.generateAsync({ type: 'blob' }), name)) showToast(`Saved ${name}`);
-            } else {
-                // ZIP library failed to load: save the files one by one
-                for (let i = 0; i < files.length; i++) {
-                    if (!(await downloadBlob(blobs[i], files[i].name))) return;
+            clearSaveError();
+            try {
+                const files = r.outputs.map(o => ({ name: o.name, canvas: renderOutput(o) }));
+                if (S.cover.on) {
+                    const total = coverStage().total;
+                    ['1x', '2x'].forEach(t => files.push({ name: coverFileName(COVER_NAME, t), canvas: coverCanvas(total, t) }));
                 }
-                showToast('Saved the files separately.');
+                const blobs = await Promise.all(files.map(f => canvasToBlob(f.canvas)));
+                if (window.JSZip) {
+                    const zip = new JSZip();
+                    files.forEach((f, i) => zip.file(f.name, blobs[i]));
+                    const name = r.zipName;
+                    if (await downloadBlob(await zip.generateAsync({ type: 'blob' }), name)) showToast(`Saved ${name}`);
+                } else {
+                    // ZIP library failed to load: save the files one by one
+                    for (let i = 0; i < files.length; i++) {
+                        if (!(await downloadBlob(blobs[i], files[i].name))) return;
+                    }
+                    showToast('Saved the files separately.');
+                }
+            } catch (e) {
+                reportSaveError(`Could not save the files: ${errorText(e)}`);
             }
         }
 
@@ -2728,12 +2784,28 @@
         }
 
         let toastTimer = null;
-        function showToast(msg) {
+        function showToast(msg, { sticky = false } = {}) {
             const t = $('toast');
             t.textContent = msg;
+            t.classList.toggle('sticky', sticky);
             t.classList.add('show');
             clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+            toastTimer = sticky ? null : setTimeout(() => t.classList.remove('show'), 2400);
+        }
+
+        function clearSaveError() {
+            if (S.saveErr) { S.saveErr = ''; update(); }
+            const t = $('toast');
+            if (t.classList.contains('sticky')) t.classList.remove('show', 'sticky');
+        }
+
+        function reportSaveError(msg) {
+            if ($('bar').classList.contains('hidden')) {
+                showToast(msg, { sticky: true });
+            } else {
+                S.saveErr = msg;
+                update();
+            }
         }
 
         // =====================================================================
@@ -2866,8 +2938,10 @@
 
         function iniNumbers(text, n, def) {
             const vals = String(text || '').split(',').map(s => parseFloat(s)).filter(Number.isFinite);
-            if (!vals.length) vals.push(def);
-            while (vals.length < n) vals.push(vals[vals.length - 1]);
+            // Keep a single shorthand value repeated across all columns (used by ColumnSpacing/ColumnWidth tests and skins);
+            // shorter multi-value lists leave missing trailing columns at def (e.g. 30 for ColumnWidth).
+            const fill = vals.length === 1 ? vals[0] : def;
+            while (vals.length < n) vals.push(fill);
             return vals.slice(0, n);
         }
 
@@ -2915,7 +2989,8 @@
                 async write(rel, bytes) { await api.write_file(id, rel, bytesToB64(bytes)); },
                 backups: () => api.list_backups(id),
                 times: rels => api.file_times(id, rels),
-                show: (rel = '') => api.show_in_folder(id, rel)
+                show: (rel = '') => api.show_in_folder(id, rel),
+                clone: (newName, overrides) => api.clone_osu_skin(id, newName, overrides)
             };
         }
 
@@ -3687,8 +3762,9 @@
             const undo = sk && sk.undo ? button('Undo last save', 'undoSave()', busy) : '';
 
             const ignored = toSkin && S.mode === 'convert' && !pending && !done ? skinIgnoredNote(d) : '';
-            $('barNote').className = msg && msg.level === 'err' ? 'err' : '';
-            setHtml($('barNote'), escapeHtml(msg && msg.level === 'err' ? msg.text : ignored));
+            const errMsg = msg && msg.level === 'err' ? msg.text : S.saveErr;
+            $('barNote').className = errMsg ? 'err' : '';
+            setHtml($('barNote'), escapeHtml(errMsg || ignored));
             setHtml($('confirm'), pending ? confirmText(d, r, targets) : '');
             if (stale) return barReload(sk);
 
@@ -3772,9 +3848,40 @@
         const etKeyLabel = k => ET_KEY_LABELS[k] || k.replace(/^./, c => c.toUpperCase());
 
         // osu!'s settings with an Etterna counterpart
-        function etOsu(keys) {
+        function etRawOsu(keys) {
             const cfg = S.et.cfg, full = cfg.Fullscreen === '0' ? '' : 'Fullscreen';
             return { ManiaSpeed: cfg.ManiaSpeed, Width: +cfg[`Width${full}`], Height: +cfg[`Height${full}`], keys: cfg[`ManiaLayouts${keys}K`] };
+        }
+
+        function etSmallZoom() {
+            const { screen } = S.et.info || {};
+            const h = parseInt((S.et.small || '').split('×')[1], 10);
+            return screen && h > 0 && h < screen[1] ? roundTo(h / screen[1], 6) : 1;
+        }
+
+        function etSmallActive() {
+            return !!(S.et.small && S.et.on.notes && S.et.on.pos && S.et.on.screen && etNow().ScreenZoom !== undefined && etSmallZoom() < 1);
+        }
+
+        function etOsu(keys) {
+            const osu = etRawOsu(keys);
+            if (etSmallActive() && S.et.normalSpeed > 0) return { ...osu, ManiaSpeed: String(S.et.normalSpeed) };
+            return osu;
+        }
+
+        function syncNormalSpeed(prevCfg, nextCfg) {
+            const prev = parseFloat(prevCfg?.ManiaSpeed);
+            const next = parseFloat(nextCfg?.ManiaSpeed);
+            if (!(next > 0)) return;
+            if (!(S.et.normalSpeed > 0)) {
+                S.et.normalSpeed = next;
+                return;
+            }
+            if (prev > 0 && next !== prev) {
+                const zoom = etSmallZoom();
+                const expectedLowered = etSmallActive() ? Math.max(1, Math.round(S.et.normalSpeed * zoom)) : 0;
+                if (!expectedLowered || Math.round(next) !== expectedLowered) S.et.normalSpeed = next;
+            }
         }
 
         const etIni = () => { const span = S.skin.ini.mania(S.skin.keys); return span ? S.skin.ini.values(span) : {}; };
@@ -3808,7 +3915,7 @@
 
         // The sizes the play screen can shrink to on this screen, largest first
         function etSizes() {
-            const { screen } = S.et.info || {}, osu = etOsu(S.skin.keys);
+            const { screen } = S.et.info || {}, osu = etRawOsu(S.skin.keys);
             if (!screen || etNow().ScreenZoom === undefined) return [];
             const sizes = new Map([[osu.Width, osu.Height], [1600, 900], [1440, 900], [1366, 768], [1280, 720], [1024, 576]]
                 .filter(([w, h]) => w > 0 && w <= screen[0] && h >= 240 && h < screen[1]).map(([w, h]) => [`${w}×${h}`, h]));
@@ -3818,7 +3925,10 @@
         // The profile to set up: an id, '' for the current one, or 'new'
         function etProfile() {
             const { info, profile } = S.et;
-            if (S.et.way === 'from') return '';
+            if (S.et.way === 'from') {
+                const wanted = typeof FE !== 'undefined' ? FE.profile : '';
+                return (info?.profiles || []).some(p => p.id === wanted && p.id !== info.current) ? wanted : '';
+            }
             return profile === 'new' || (info?.profiles || []).some(p => p.id === profile && p.id !== info.current) ? profile : '';
         }
         const profileCalled = name => (S.et.info?.profiles || []).find(p => p.name.toLowerCase() === name.trim().toLowerCase());
@@ -3946,7 +4056,9 @@
             try {
                 const [info, cfg] = await Promise.all([api.etterna_info(S.et.asked || null), api.osu_settings()]);
                 if (read !== S.et.read) return; // overtaken
+                const prevCfg = S.et.cfg;
                 Object.assign(S.et, { info, cfg, err: '' }); // err: e.g. "close Etterna first", after it was closed
+                syncNormalSpeed(prevCfg, cfg);
             } catch (e) {
                 if (read !== S.et.read) return;
                 S.et.info ??= { found: false }; // another folder can still be chosen
@@ -3962,7 +4074,9 @@
             const read = S.et.read, cfg = await api.osu_settings().catch(() => ({}));
             // No speed: osu! is just writing the file
             if (read !== S.et.read || !cfg.ManiaSpeed || JSON.stringify(cfg) === JSON.stringify(S.et.cfg)) return;
+            const prevCfg = S.et.cfg;
             S.et.cfg = cfg;
+            syncNormalSpeed(prevCfg, cfg);
             update();
         }
 
@@ -4073,11 +4187,28 @@
             $('selEtSmall').value = can ? S.et.small : '';
             $('selEtSmall').disabled = !can;
             // A skin can't slow osu!'s notes down, so there the scroll speed has to shrink with the play area
-            const slower = small && osu.ManiaSpeed > 0 ? Math.max(1, Math.round(osu.ManiaSpeed * etZoom(on))) : 0;
+            const rawSpeed = parseFloat(etRawOsu(sk.keys).ManiaSpeed);
+            const baseSpeed = small && parseFloat(osu.ManiaSpeed) > 0 ? parseFloat(osu.ManiaSpeed) : 0;
+            const slower = baseSpeed > 0 ? Math.max(1, Math.round(baseSpeed * etZoom(on))) : 0;
+            const already = !!(slower && rawSpeed > 0 && Math.round(rawSpeed) === slower && Math.round(baseSpeed) !== slower);
             $('hintEtSmall').textContent = !can ? 'Needs “Notes and receptors”, “Position and size” and “Screen size”'
-                : slower ? `In an osu! skin this size: speed ${slower}, not ${osu.ManiaSpeed}` : `Black borders fill the rest of your ${screen} screen`;
-            setHtml($('slowText'), !slower ? '' : `<p>For an osu! skin shrunk to ${S.et.small}</p><p class="slowto">${escapeHtml(osu.ManiaSpeed)} → <b>${slower}</b></p>` +
-                `<p>Press F3 ${plural(Math.round(osu.ManiaSpeed) - slower, 'time')} in a map</p>`);
+                : already ? `osu! is already at speed ${Math.round(rawSpeed)} (from your normal ${fmt(baseSpeed)}). Etterna still uses ${fmt(baseSpeed)}.`
+                : slower ? `In an osu! skin this size: speed ${slower}, not ${fmt(baseSpeed)}` : `Black borders fill the rest of your ${screen} screen`;
+            const diff = Math.round(rawSpeed > 0 ? rawSpeed : baseSpeed) - slower;
+            setHtml($('slowText'), !slower ? ''
+                : already ? `<p>osu! is already at speed <b>${Math.round(rawSpeed)}</b> (from your normal ${fmt(baseSpeed)}).</p><p>Etterna still uses ${fmt(baseSpeed)} → <b>C${values.CMod}</b>.</p>`
+                : `<p>For an osu! skin shrunk to ${S.et.small}</p><p class="slowto">${escapeHtml(fmt(baseSpeed))} → <b>${slower}</b></p>` +
+                  (diff === 0 ? '' : `<p>Press ${diff > 0 ? 'F3' : 'F4'} ${plural(Math.abs(diff), 'time')} in a map</p>`));
+            if (document.activeElement !== $('inNormalSpeed')) {
+                $('inNormalSpeed').value = S.et.normalSpeed ?? (rawSpeed > 0 ? Math.round(rawSpeed) : '');
+            }
+            const canClone = !!(small && typeof shrinkOsuSkin === 'function' && sk.fs?.clone);
+            show('smallOsuRow', canClone);
+            if (canClone) {
+                $('btnSmallOsu').textContent = `Make ${S.et.small} osu! skin`;
+                $('btnSmallOsu').disabled = !!sk.busy;
+                $('hintSmallOsu').textContent = `Creates a shrunk copy in osu!\\Skins with black borders. Your original skin stays untouched.`;
+            }
             // The converters' notes that matter for the switches that are on
             const good = [`Hit lighting, ${S.et.result?.cover ? 'other ' : ''}stage images and sounds are not carried over.`,
                 ...(on.notes && S.et.result?.notes || []),
@@ -4129,12 +4260,14 @@
             if (!sk || !await onNewestFiles(sk) || sk.busy || !S.et.built) return;
             const { files } = etPlan();
             const name = `${cleanStem(etternaName(etName())) || 'noteskin'}.zip`;
+            S.et.err = '';
             sk.busy = true; // no second Save dialog
             update();
             try {
                 if (await downloadBlob(await etternaZip({ files }), name)) showToast(`Saved ${name}`);
             } catch (e) {
-                showToast(`Could not save the noteskin: ${errorText(e)}`);
+                S.et.err = `Could not save the noteskin: ${errorText(e)}`;
+                if ($('bar').classList.contains('hidden')) showToast(S.et.err, { sticky: true });
             } finally {
                 sk.busy = false;
                 update();
@@ -4155,7 +4288,7 @@
             } catch (e) {
                 await readEtterna(); // it may have been refused because Etterna started
                 S.et.err = `${failed}: ${errorText(e)}`;
-                if ($('bar').classList.contains('hidden') || S.et.way === 'from') showToast(S.et.err);
+                if ($('bar').classList.contains('hidden') || S.et.way === 'from') showToast(S.et.err, { sticky: true });
             } finally {
                 sk.busy = false;
                 update();
@@ -4182,6 +4315,63 @@
                 return { title: `Etterna is set up like “${name}”`, undo: !fresh,
                     sub: play ? `Open Etterna, pick the profile “${play}” and play a ${sk.keys}K song.` : `Open Etterna and play a ${sk.keys}K song.` };
             });
+        }
+
+        function openSmallOsuDialog() {
+            const sk = S.skin, screen = S.et.info?.screen;
+            if (!sk || !sk.fs?.clone || !S.et.small || !screen || sk.busy) return;
+            const size = S.et.small, speed = parseFloat(etOsu(sk.keys).ManiaSpeed) || 0;
+            const [, th] = size.split('×').map(Number);
+            const slower = speed > 0 && th > 0 ? Math.max(1, Math.round(speed * (th / screen[1]))) : 0;
+            $('inSmallOsuName').value = `${sk.name} (${size.replace('×', 'x')})`.slice(0, 80);
+            $('smallOsuDesc').textContent = `Copies “${sk.name}” shrunk to ${size} with black borders. Your original skin is not changed.` +
+                (slower ? ` Use scroll speed ${slower} in osu!.` : '');
+            $('smallOsuErr').textContent = '';
+            $('btnSmallOsuGo').disabled = false;
+            $('smallOsuDialog').showModal();
+            $('inSmallOsuName').focus();
+        }
+
+        async function createSmallOsuSkin(event) {
+            event?.preventDefault();
+            const sk = S.skin, screen = S.et.info?.screen;
+            if (!sk || !sk.fs?.clone || !S.et.small || !screen || sk.busy) return;
+            const newName = $('inSmallOsuName').value.trim();
+            if (!newName) {
+                $('smallOsuErr').textContent = 'Enter a skin name.';
+                return;
+            }
+            const [targetW, targetH] = S.et.small.split('×').map(Number);
+            const [screenW, screenH] = screen;
+            const osuSpeed = parseFloat(etOsu(sk.keys).ManiaSpeed) || 0;
+            $('smallOsuErr').textContent = '';
+            $('btnSmallOsuGo').disabled = true;
+            sk.busy = true;
+            update();
+            try {
+                const readImg = async (baseName, is2x) => {
+                    const rel = `${baseName}${is2x ? '@2x' : ''}.png`;
+                    const bytes = await sk.fs.read(rel);
+                    if (!bytes) return null;
+                    const canvas = await readImage(new Blob([bytes], { type: 'image/png' }));
+                    return { canvas, relPath: rel };
+                };
+                const shrunk = await shrinkOsuSkin({
+                    skin: sk, keys: sk.keys, newName, screenW, screenH, targetW, targetH, osuSpeed, readImg
+                });
+                const overrides = shrunk.overrides.map(({ path, bytes }) => ({ path, data_b64: bytesToB64(bytes) }));
+                const created = await sk.fs.clone(newName, overrides);
+                $('smallOsuDialog').close();
+                if (typeof refreshSkins === 'function') refreshSkins();
+                const speedNote = shrunk.plan.suggestedSpeed ? ` Use scroll speed ${shrunk.plan.suggestedSpeed}.` : '';
+                showToast(`Created “${created?.name || newName}” in osu! Skins. Press Ctrl+Alt+Shift+S in osu! to load it.${speedNote}`);
+            } catch (e) {
+                $('smallOsuErr').textContent = `Could not create the skin: ${errorText(e)}`;
+            } finally {
+                sk.busy = false;
+                $('btnSmallOsuGo').disabled = false;
+                update();
+            }
         }
 
         async function undoEtterna() {
@@ -4336,7 +4526,7 @@
         const COVER_INPUTS = [['inCoverFrom', 'start'], ['inCoverTo', 'end'], ['inCoverFade', 'fade'], ['inCoverAlpha', 'alpha']];
         const settingsJson = () => JSON.stringify({
             mode: S.mode, resize: S.resize, sharpen: S.sharpen, aspect: S.aspect,
-            skinCenter: S.skinCenter, skinIni: S.skinIni, cover: S.cover
+            skinCenter: S.skinCenter, skinIni: S.skinIni, cover: S.cover, normalSpeed: S.et.normalSpeed
         });
         let savedSettings;
 
@@ -4353,6 +4543,7 @@
             if (key(SCREEN_RATIOS, v.aspect)) S.aspect = v.aspect;
             if (typeof v.skinCenter === 'boolean') S.skinCenter = v.skinCenter;
             if (typeof v.skinIni === 'boolean') S.skinIni = v.skinIni;
+            if (typeof v.normalSpeed === 'number' && Number.isFinite(v.normalSpeed) && v.normalSpeed >= 1 && v.normalSpeed <= 40) S.et.normalSpeed = v.normalSpeed;
             if (typeof cover.on === 'boolean') S.cover.on = cover.on;
             if (/^#[0-9a-f]{6}$/i.test(cover.color)) S.cover.color = cover.color;
             for (const [id, k] of COVER_INPUTS) {
@@ -4523,7 +4714,38 @@
         $('ppName').addEventListener('focus', () => { $('ppNew').checked = true; sayProfile(); });
         $('ppName').addEventListener('input', () => { $('ppNew').checked = true; sayProfile(); });
         $('ppForm').addEventListener('change', sayProfile);
-        $('selEtSmall').addEventListener('change', e => { S.et.small = e.target.value; update(); if ($('slowText').innerHTML) $('slowDown').showModal(); });
+        $('smallOsuForm').addEventListener('submit', createSmallOsuSkin);
+        $('selEtSmall').addEventListener('change', e => {
+            if (!S.et.small && e.target.value && !(S.et.normalSpeed > 0)) {
+                const raw = parseFloat(S.et.cfg.ManiaSpeed);
+                if (raw > 0) S.et.normalSpeed = raw;
+            }
+            S.et.small = e.target.value;
+            update();
+            if ($('slowText').innerHTML) $('slowDown').showModal();
+        });
+        function setNormalSpeed(raw, clearIfEmpty = false) {
+            const text = String(raw ?? '').trim();
+            if (!text) {
+                if (!clearIfEmpty) return;
+                S.et.normalSpeed = null;
+                update();
+                return;
+            }
+            const v = parseFloat(text);
+            if (!Number.isFinite(v) || v <= 0) return;
+            S.et.normalSpeed = Math.min(40, Math.max(1, Math.round(v)));
+            update();
+        }
+        $('inNormalSpeed').addEventListener('input', e => setNormalSpeed(e.target.value));
+        $('inNormalSpeed').addEventListener('change', e => {
+            setNormalSpeed(e.target.value, true);
+            e.target.value = S.et.normalSpeed ?? '';
+        });
+        $('toast').addEventListener('click', () => {
+            const t = $('toast');
+            if (t.classList.contains('sticky')) t.classList.remove('show', 'sticky');
+        });
         $('chkEtSwap').addEventListener('change', e => { S.et.swap = e.target.checked; update(); });
         // A held Enter would press whichever button the focus moves to
         document.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault(); }, true);
@@ -4558,7 +4780,19 @@
         window.addEventListener('focus', checkDisk);
         window.addEventListener('focus', readEtterna);
         setInterval(watchOsu, 2000);
-        window.addEventListener('pywebviewready', readEtterna); // the app opened on the Etterna tab
+        async function loadAppVersion() {
+            const api = window.pywebview?.api;
+            if (!api?.app_version) return;
+            try {
+                const ver = await api.app_version();
+                if (!ver) return;
+                $('appVer').textContent = `v${ver}`;
+                $('appVer').hidden = false;
+                document.title = `osu!mania Receptor Fixer v${ver}`;
+            } catch { /* ignore */ }
+        }
+        window.addEventListener('pywebviewready', () => { loadAppVersion(); readEtterna(); }); // the app opened on the Etterna tab
+        loadAppVersion();
         document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDisk(); });
         $('backups').addEventListener('close', keepFocus);
 

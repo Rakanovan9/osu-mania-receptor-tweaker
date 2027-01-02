@@ -232,3 +232,121 @@ test('without Etterna the side shows nothing to save', async () => {
     assert.ok($('etBox').classList.contains('hidden'));
     assert.ok(!$('etNone').classList.contains('hidden'));
 });
+
+test('editable skin name updates skin.ini, bar text and .osk filename without rebuilding', async () => {
+    const page = await open();
+    const buildId = page.run('FE.id');
+    assert.strictEqual(page.$('inEtFromName').value, 'Mine');
+
+    page.run('setFromEtterna({ skinName: "Mine (red)" })');
+    assert.strictEqual(page.run('FE.id'), buildId, 'renaming should not rebuild images');
+    assert.strictEqual(page.$('inEtFromName').value, 'Mine (red)');
+    assert.match(page.$('barText').innerHTML, /Save “Mine \(red\)” as a new osu! skin for 4K/);
+
+    let saved = await page.save();
+    assert.strictEqual(saved.name, 'Mine (red).osk');
+    assert.strictEqual(saved.ini.values(saved.ini.sections()[0].slice(1)).name, 'Mine (red)');
+
+    // Newlines are stripped to keep skin.ini single-line
+    page.run('setFromEtterna({ skinName: "Mine\\nCustom" })');
+    saved = await page.save();
+    assert.strictEqual(saved.ini.values(saved.ini.sections()[0].slice(1)).name, 'Mine Custom');
+
+    // Empty input falls back to the Etterna noteskin name
+    page.run('setFromEtterna({ skinName: "   " })');
+    saved = await page.save();
+    assert.strictEqual(saved.name, 'Mine.osk');
+    assert.strictEqual(saved.ini.values(saved.ini.sections()[0].slice(1)).name, 'Mine');
+
+    // Switching noteskin or key mode resets custom name
+    page.run('setFromEtterna({ skinName: "Keep?" })');
+    await page.set({ name: 'Other' });
+    assert.strictEqual(page.run('FE.skinName'), null);
+    assert.strictEqual(page.$('inEtFromName').value, 'Other');
+    page.run('setFromEtterna({ skinName: "Keep?" })');
+    await page.set({ keys: 7 });
+    assert.strictEqual(page.run('FE.skinName'), null);
+    assert.strictEqual(page.$('inEtFromName').value, 'Seven');
+});
+
+test('installOsk sends matching files to api.install_osu_skin and shows persistent errors in #barNote', async () => {
+    const page = await open();
+    // Without Skins folder or install API, keeps single save button
+    assert.match(page.$('barActions').innerHTML, /Save osu! skin/);
+    assert.doesNotMatch(page.$('barActions').innerHTML, /Install to osu!/);
+
+    const installed = [];
+    let refreshed = 0;
+    let failWith = null;
+    page.run('hooks => { LIB.state = "list"; globalThis.pywebview.api.skins_info = async () => { hooks.refresh(); return { found: true, folder: "C:\\\\osu!\\\\Skins", current: null, skins: [] }; }; globalThis.pywebview.api.install_osu_skin = async (name, files) => hooks.install(name, files); update(); }')({
+        refresh: () => { refreshed++; },
+        install: (name, files) => {
+            if (failWith) throw new Error(failWith);
+            installed.push({ name, files });
+            return { folder: `C:\\osu!\\Skins\\${name}`, name };
+        }
+    });
+    assert.match(page.$('barActions').innerHTML, /Save as \.osk/);
+    assert.match(page.$('barActions').innerHTML, /Install to osu!/);
+    assert.match(page.$('barText').innerHTML, /Ctrl\+Alt\+Shift\+S/);
+
+    page.run('setFromEtterna({ skinName: "Mine Installed" })');
+    const { zip } = await page.save();
+    await page.run('installOsk')();
+    assert.strictEqual(installed.length, 1);
+    assert.strictEqual(installed[0].name, 'Mine Installed');
+    assert.strictEqual(refreshed, 1);
+    assert.deepStrictEqual(plain(installed[0].files.map(f => f.path)), Object.keys(zip));
+    for (const f of installed[0].files) {
+        assert.deepStrictEqual([...Buffer.from(f.data_b64, 'base64')], [...zip[f.path]], f.path);
+    }
+    assert.strictEqual(page.$('barNote').textContent, '');
+
+    // installOsk failure persists in #barNote until the user changes something
+    failWith = 'A skin with that name already exists.';
+    await page.run('installOsk')();
+    assert.strictEqual(page.$('barNote').className, 'err');
+    assert.match(page.$('barNote').innerHTML, /Could not install the skin: A skin with that name already exists\./);
+    page.run('setFromEtterna({ skinName: "Mine New" })');
+    assert.strictEqual(page.$('barNote').innerHTML, '');
+
+    // saveOsk failure also persists in #barNote
+    page.run('downloadBlob = async () => { throw new Error("Disk full"); }');
+    await page.run('saveOsk')();
+    assert.strictEqual(page.$('barNote').className, 'err');
+    assert.match(page.$('barNote').innerHTML, /Could not save the skin: Disk full/);
+    page.run('setFromEtterna({ judge: false })');
+    assert.strictEqual(page.$('barNote').innerHTML, '');
+});
+
+test('profile selector shows only for 2+ profiles and switching profile resets choices and rebuilds', async () => {
+    const one = await open({ info: { current: 'p1', profiles: [{ id: 'p1', name: 'Main' }] } });
+    assert.ok(one.$('etFromProfileRow').classList.contains('hidden'));
+
+    const page = await open({
+        info: {
+            current: 'p1',
+            profiles: [{ id: 'p1', name: 'Main' }, { id: 'p2', name: 'Alt' }]
+        }
+    });
+    assert.ok(!page.$('etFromProfileRow').classList.contains('hidden'));
+    assert.match(page.$('selEtFromProfile').innerHTML, /<option value="p1">Main \(current\)<\/option>/);
+    assert.match(page.$('selEtFromProfile').innerHTML, /<option value="p2">Alt<\/option>/);
+    assert.strictEqual(page.$('selEtFromProfile').value, 'p1');
+
+    // Pick custom noteskin, colour and export name on p1
+    await page.set({ name: 'Other', colour: 1 });
+    page.run('setFromEtterna({ skinName: "Custom" })');
+    const oldId = page.run('FE.id');
+
+    // Switching profile resets picked noteskin, colour and custom name, and triggers a rebuild
+    page.run('S.et.info.values[4].NoteSkin = "Mine"; setFromEtterna({ profile: "p2" });');
+    await page.settle();
+    assert.strictEqual(page.run('FE.profile'), 'p2');
+    assert.strictEqual(page.$('selEtFromProfile').value, 'p2');
+    assert.deepStrictEqual(plain(page.run('FE.picked')), {});
+    assert.strictEqual(page.run('FE.colour'), 0);
+    assert.strictEqual(page.run('FE.skinName'), null);
+    assert.strictEqual(page.$('selEtSkin').value, 'Mine');
+    assert.ok(page.run('FE.id') > oldId, 'switching profile should rebuild');
+});

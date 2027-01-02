@@ -21,6 +21,7 @@ if not exist ".venv\Scripts\python.exe" (
     --add-data "%CD%\from-etterna.js;web" ^
     --add-data "%CD%\from-etterna-ui.js;web" ^
     --add-data "%CD%\skins.js;web" ^
+    --add-data "%CD%\shrink-osu.js;web" ^
     --add-data "%CD%\icons;web\icons" ^
     --add-data "%CD%\vendor;web\vendor" ^
     desktop\app.py || goto :error

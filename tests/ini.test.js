@@ -66,8 +66,7 @@ test('skinReceptors reads names, backslash paths and missing values', () => {
     assert.equal(rec.hp, 402);
 });
 
-test('a ColumnWidth list shorter than the key count leaves the other columns at 30',
-    { todo: 'bug: iniNumbers (index.html:2039) repeats the last value' }, () => {
-        const ini = new SkinIni(bytes('[Mania]\nKeys: 4\nColumnWidth: 50,60\n'));
-        assert.deepEqual([...run('skinReceptors')(ini, 4).widths], [50, 60, 30, 30]);
-    });
+test('a ColumnWidth list shorter than the key count leaves the other columns at 30', () => {
+    const ini = new SkinIni(bytes('[Mania]\nKeys: 4\nColumnWidth: 50,60\n'));
+    assert.deepEqual([...run('skinReceptors')(ini, 4).widths], [50, 60, 30, 30]);
+});

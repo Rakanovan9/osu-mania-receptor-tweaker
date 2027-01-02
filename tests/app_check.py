@@ -3,13 +3,31 @@
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import types
 
+try:
+    from webview.util import parse_file_type
+except ImportError:
+    def parse_file_type(file_type):
+        m = re.search(r"^([\w ]+)\((\*(?:\.(?:\w+|\*))*(?:;\*\.\w+)*)\)$", file_type)
+        if not m:
+            raise ValueError(f"{file_type} is not a valid file filter")
+        return m.group(1).rstrip(), m.group(2)
+
 picked = None
-window = types.SimpleNamespace(create_file_dialog=lambda *a, **k: picked and [picked])
-sys.modules["webview"] = types.SimpleNamespace(windows=[window], FOLDER_DIALOG=0)
+
+
+def _fake_dialog(*a, file_types=(), **k):
+    for f in file_types:
+        parse_file_type(f)
+    return picked and [picked]
+
+
+window = types.SimpleNamespace(create_file_dialog=_fake_dialog)
+sys.modules["webview"] = types.SimpleNamespace(windows=[window], FOLDER_DIALOG=0, SAVE_DIALOG=1)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "desktop"))
 import app  # noqa: E402
 import etterna  # noqa: E402
@@ -91,6 +109,15 @@ with tempfile.TemporaryDirectory() as root:
     assert not [p for p in asked if "server" in p]
     assert refused(lambda: api.write_file(a["id"], "../b/k.png", data))
     assert refused(lambda: api.write_file(99, "k.png", data))
+    # save_file passes valid pywebview file filters for .osk, .zip and .png
+    picked = None
+    assert api.save_file("skin.osk", data) is None
+    for filename in ("skin.osk", "skin.zip", "note.png"):
+        out = os.path.join(root, filename)
+        picked = out
+        assert api.save_file(filename, data) == out
+        with open(out, "rb") as f:
+            assert f.read() == b"x"
 
 with tempfile.TemporaryDirectory() as root:
     root = os.path.realpath(root)
@@ -532,6 +559,127 @@ with tempfile.TemporaryDirectory() as root:
     assert real_running(sys.base_prefix) is True and real_running(game) is False
     with open(os.path.join(root, "osu!", "osu!.tester.cfg"), encoding="utf-8") as f:
         assert f.read() == CFG
+
+# ---- App version, install_osu_skin, clone_osu_skin ----
+assert Api().app_version() == app.APP_VERSION
+assert app.APP_VERSION in app.APP_TITLE
+
+with tempfile.TemporaryDirectory() as root:
+    root = os.path.realpath(root)
+    os.environ["APPDATA"] = os.path.join(root, "appdata")
+    skins_dir = os.path.join(root, "osu!", "Skins")
+    app.SKINS_DIR = os.path.join(root, "missing")
+    api = Api()
+
+    # missing Skins folder
+    fails(lambda: api.install_osu_skin("My Skin", [{"path": "skin.ini", "data_b64": b64("x")}]), "not found")
+
+    # point to valid Skins folder
+    make_skin(skins_dir, "Existing")
+    put(os.path.join(skins_dir, "Existing", "note.png"), "orig")
+    put(os.path.join(skins_dir, "Existing", "sub", "keep.png"), "keep")
+    put(os.path.join(skins_dir, "Existing", app.BACKUP_DIR, "2026-01-01 00-00-00", "old.png"), "bak")
+    app.SKINS_DIR = skins_dir
+    api = Api()
+
+    # valid install (with nested file and trimmed name)
+    res = api.install_osu_skin("  New Skin  ", [
+        {"path": "skin.ini", "data_b64": b64("[General]\nName: New\n")},
+        {"path": "notes/hit.png", "data_b64": b64("pngdata")},
+    ])
+    assert res == {"folder": os.path.join(skins_dir, "New Skin"), "name": "New Skin"}
+    assert tree(res["folder"]) == {"skin.ini": b"[General]\nName: New\n", "notes/hit.png": b"pngdata"}
+    assert not [n for n in os.listdir(skins_dir) if n.startswith(".receptor-fixer-tmp-")]
+
+    # duplicate name (case-insensitive)
+    for dup in ("existing", "EXISTING", "new skin"):
+        fails(lambda: api.install_osu_skin(dup, [{"path": "skin.ini", "data_b64": b64("x")}]), "already exists")
+
+    # bad / reserved / traversal skin names
+    for bad in ("", "   ", "a" * 81, "bad<name", "bad>name", "bad:name", 'bad"name', "bad/name", "bad\\name",
+                "bad|name", "bad?name", "bad*name", "ctrl\x07name", "ctrl\nname", "del\x7fname",
+                ".", "..", ".hidden", "trailing.", "CON", "prn", "Aux", "nul", "COM1", "com9", "lpt1", "LPT9",
+                "NUL.txt", "con.skin", None, 123, ["skin"]):
+        fails(lambda: api.install_osu_skin(bad, [{"path": "skin.ini", "data_b64": b64("x")}]), "bad skin name")
+
+    # bad file lists, path traversal, duplicates, and cleanup
+    assert refused(lambda: api.install_osu_skin("Empty", []))
+    assert refused(lambda: api.install_osu_skin("BadList", "not-a-list"))
+    assert refused(lambda: api.install_osu_skin("BadEntry", [{"path": "skin.ini"}]))
+    assert refused(lambda: api.install_osu_skin("BadB64", [{"path": "skin.ini", "data_b64": "!!!"}]))
+    for bad_path in ("", ".", "../Existing/skin.ini", "a/../../escape.png", "/abs.png", "C:/abs.png",
+                     "//server/share/x.png", r"\\server\share\x.png", "bad\x00.png"):
+        assert refused(lambda: api.install_osu_skin("Traversal", [
+            {"path": "skin.ini", "data_b64": b64("ok")},
+            {"path": bad_path, "data_b64": b64("nope")},
+        ])), bad_path
+    assert refused(lambda: api.install_osu_skin("DupFiles", [
+        {"path": "sub/a.png", "data_b64": b64("1")},
+        {"path": r"SUB\A.PNG", "data_b64": b64("2")},
+    ]))
+    assert sorted(os.listdir(skins_dir)) == ["Existing", "New Skin"]
+
+    # cleanup when os.rename fails
+    real_rename = os.rename
+    def boom(*args):
+        raise OSError("rename failed")
+    os.rename = boom
+    try:
+        api.install_osu_skin("WillFail", [{"path": "skin.ini", "data_b64": b64("x")}])
+        raise SystemExit("failed rename went unnoticed")
+    except OSError:
+        pass
+    os.rename = real_rename
+    assert sorted(os.listdir(skins_dir)) == ["Existing", "New Skin"]
+
+    # clone_osu_skin: rejects invalid skin id, duplicate name, bad override path
+    opened_skin = api.open_skin("Existing")
+    fails(lambda: api.clone_osu_skin(999, "Copy", []), "no skin folder open")
+    fails(lambda: api.clone_osu_skin(opened_skin["id"], "existing", []), "already exists")
+    fails(lambda: api.clone_osu_skin(opened_skin["id"], "CON", []), "bad skin name")
+    assert refused(lambda: api.clone_osu_skin(opened_skin["id"], "BadOverride", [
+        {"path": "../New Skin/skin.ini", "data_b64": b64("x")}
+    ]))
+    assert sorted(os.listdir(skins_dir)) == ["Existing", "New Skin"]
+
+    # clone_osu_skin: copies all files except _receptor backup, applies overrides (replace + nested)
+    cloned = api.clone_osu_skin(opened_skin["id"], "Existing (Small)", [
+        {"path": "skin.ini", "data_b64": b64("[General]\nName: Small\n")},
+        {"path": "note.png", "data_b64": b64("small-note")},
+        {"path": "extra/nested.png", "data_b64": b64("nested")},
+    ])
+    assert cloned == {"folder": os.path.join(skins_dir, "Existing (Small)"), "name": "Existing (Small)"}
+    assert tree(cloned["folder"]) == {
+        "skin.ini": b"[General]\nName: Small\n",
+        "note.png": b"small-note",
+        "sub/keep.png": b"keep",
+        "extra/nested.png": b"nested",
+    }
+    assert tree(os.path.join(skins_dir, "Existing"))["note.png"] == b"orig"  # source untouched
+    assert not [n for n in os.listdir(skins_dir) if n.startswith(".receptor-fixer-tmp-")]
+
+    # clone_osu_skin cleanup on rename failure
+    os.rename = boom
+    try:
+        api.clone_osu_skin(opened_skin["id"], "CloneFail", [{"path": "skin.ini", "data_b64": b64("x")}])
+        raise SystemExit("failed clone rename went unnoticed")
+    except OSError:
+        pass
+    os.rename = real_rename
+    assert sorted(os.listdir(skins_dir)) == ["Existing", "Existing (Small)", "New Skin"]
+
+    # clone_osu_skin falls back to dirname(src) when _skins_folder() returns None
+    standalone_parent = os.path.join(root, "standalone")
+    make_skin(standalone_parent, "Solo")
+    put(os.path.join(standalone_parent, "Solo", app.BACKUP_DIR, "2026-01-01 00-00-00", "b.png"), "bak")
+    picked = os.path.join(standalone_parent, "Solo")
+    solo = api.pick_skin()
+    app.SKINS_DIR = os.path.join(root, "gone")
+    api_no_skins = Api()
+    api_no_skins._skins = dict(api._skins)
+    solo_clone = api_no_skins.clone_osu_skin(solo["id"], "Solo Copy", [{"path": "skin.ini", "data_b64": b64("solo")}])
+    assert solo_clone == {"folder": os.path.join(standalone_parent, "Solo Copy"), "name": "Solo Copy"}
+    assert tree(solo_clone["folder"]) == {"skin.ini": b"solo"}
 
 # without WebView2: a question instead of a window Internet Explorer shows broken
 winforms = types.SimpleNamespace(renderer="mshtml")

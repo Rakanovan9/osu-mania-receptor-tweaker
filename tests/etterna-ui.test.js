@@ -433,3 +433,74 @@ test('play smaller: the screen\'s own size, the theme\'s zoom and black borders,
         assert.equal((await none.install()).settings.DisplayWidth, 1600);
     }
 });
+
+test('remembered normal osu! speed avoids double-lowering and keeps Etterna CMod', async () => {
+    const cfg = {};
+    const page = await open({ info: { screen: [1920, 1080], values: { 4: { ...NOW, ScreenZoom: 1 } } }, cfg });
+    await page.set("S.et.small = '1280×720'");
+    const fullCMod = (await page.install()).settings.CMod;
+    assert.equal(fullCMod, 903);
+    assert.equal(page.run('S.et.normalSpeed'), 30);
+
+    // Lowering osu! to the suggested 20 for 720p must not suggest 20 → 13 and must keep CMod for 30
+    cfg.ManiaSpeed = '20';
+    await page.run('watchOsu()');
+    assert.equal(page.run('S.et.normalSpeed'), 30);
+    assert.match(page.run("$('hintEtSmall').textContent"), /already at speed 20.*normal 30.*still uses 30/);
+    assert.match(page.run("$('slowText').innerHTML"), /already at speed <b>20<\/b>.*normal 30.*C903/);
+    assert.doesNotMatch(page.run("$('slowText').innerHTML"), /20 → <b>13<\/b>/);
+    assert.equal((await page.install()).settings.CMod, 903);
+
+    // Opening while osu! is already at 20, then setting normal speed via #inNormalSpeed
+    const low = await open({ info: { screen: [1920, 1080], values: { 4: { ...NOW, ScreenZoom: 1 } } }, cfg: { ManiaSpeed: '20' } });
+    await low.set("S.et.small = '1280×720'");
+    assert.match(low.run("$('slowText').innerHTML"), /20 → <b>13<\/b>/);
+    assert.equal((await low.install()).settings.CMod, 602);
+    low.run("$('inNormalSpeed').value = '30'; setNormalSpeed($('inNormalSpeed').value);");
+    assert.equal(low.run('S.et.normalSpeed'), 30);
+    assert.equal(low.run("$('inNormalSpeed').value"), 30);
+    assert.equal(low.run("JSON.parse(localStorage.getItem('settings')).normalSpeed"), 30);
+    assert.match(low.run("$('hintEtSmall').textContent"), /already at speed 20.*normal 30/);
+    assert.match(low.run("$('slowText').innerHTML"), /C903/);
+    assert.equal((await low.install()).settings.CMod, 903);
+});
+
+test('a save error in saveNoteskin stays in #barNote', async () => {
+    const page = await open();
+    page.run('globalThis.downloadBlob = async () => { throw new Error("disk full"); }');
+    await page.run('saveNoteskin()');
+    assert.equal(page.run("$('barNote').className"), 'err');
+    assert.equal(page.run("$('barNote').innerHTML"), 'Could not save the noteskin: disk full');
+});
+
+test('Play smaller can create a shrunk copy of the open osu! skin', async () => {
+    const page = await open({ info: { screen: [1920, 1080], values: { 4: { ...NOW, ScreenZoom: 1 } } } });
+    const cloned = [];
+    page.run('fn => { S.skin.fs.clone = fn; }')(async (name, overrides) => {
+        cloned.push({ name, overrides });
+        return { name, folder: `C:\\osu!\\Skins\\${name}` };
+    });
+    await page.set("S.et.small = '1280×720'");
+    assert.ok(!page.run("$('smallOsuRow').classList.contains('hidden')"));
+    assert.equal(page.run("$('btnSmallOsu').textContent"), 'Make 1280×720 osu! skin');
+
+    page.run('openSmallOsuDialog()');
+    assert.ok(page.run("$('smallOsuDialog').open"));
+    assert.equal(page.run("$('inSmallOsuName').value"), 'Test skin (1280x720)');
+
+    await page.run('createSmallOsuSkin()');
+    assert.equal(cloned.length, 1);
+    assert.equal(cloned[0].name, 'Test skin (1280x720)');
+    const paths = new Set(cloned[0].overrides.map(o => o.path));
+    assert.ok(paths.has('skin.ini'));
+    assert.ok(paths.has('mania-stage-bottom-4k-small.png'));
+    assert.ok(paths.has('mania-stage-bottom-4k-small@2x.png'));
+    assert.ok(!page.run("$('smallOsuDialog').open"));
+
+    // Duplicate/error stays inside the dialog without closing it
+    page.run('fn => { S.skin.fs.clone = fn; }')(async () => { throw new Error('already exists'); });
+    page.run('openSmallOsuDialog()');
+    await page.run('createSmallOsuSkin()');
+    assert.ok(page.run("$('smallOsuDialog').open"));
+    assert.match(page.run("$('smallOsuErr').textContent"), /already exists/);
+});

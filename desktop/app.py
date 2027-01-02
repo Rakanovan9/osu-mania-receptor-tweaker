@@ -7,7 +7,9 @@ import functools
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import threading
 import winreg
 
@@ -15,9 +17,11 @@ import webview
 
 import etterna
 
-APP_TITLE = "osu!mania Receptor Fixer"
+APP_VERSION = "2.3.0"
+APP_TITLE = f"osu!mania Receptor Fixer v{APP_VERSION}"
 SKINS_DIR = os.path.expandvars(r"%LOCALAPPDATA%\osu!\Skins")
 BACKUP_DIR = "_receptor backup"
+_RESERVED_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.I)
 
 
 def web_root():
@@ -102,6 +106,75 @@ def _current_skin(folder, names):
     return next((n for n in names if n.casefold() == value), None)
 
 
+def _valid_skin_name(name):
+    """Returns a trimmed Windows-safe skin folder name, or raises ValueError."""
+    if not isinstance(name, str):
+        raise ValueError("bad skin name")
+    clean = name.strip()
+    if (not clean or len(clean) > 80
+            or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f]', clean)
+            or clean in (".", "..")
+            or clean[0] in ". " or clean[-1] in ". "
+            or _RESERVED_NAME.fullmatch(clean)):
+        raise ValueError("bad skin name")
+    return clean
+
+
+def _skin_exists(parent, clean_name, target):
+    if os.path.exists(target):
+        return True
+    folded = clean_name.casefold()
+    try:
+        with os.scandir(parent) as entries:
+            return any(e.name.casefold() == folded for e in entries)
+    except OSError:
+        return False
+
+
+def _copy_ignore(dirpath, names):
+    ignored = set()
+    isjunction = getattr(os.path, "isjunction", None)
+    for name in names:
+        if name.casefold() == BACKUP_DIR.casefold():
+            ignored.add(name)
+            continue
+        full = os.path.join(dirpath, name)
+        if os.path.islink(full) or (isjunction and isjunction(full)):
+            ignored.add(name)
+    return ignored
+
+
+def _prepare_skin_files(stage_dir, files, require_non_empty=False):
+    if not isinstance(files, list) or (require_non_empty and not files):
+        raise ValueError("no files to install" if require_non_empty and files == [] else "bad file list")
+    prepared, seen = [], set()
+    top = os.path.normcase(os.path.normpath(stage_dir))
+    for item in files:
+        if not isinstance(item, dict) or "path" not in item or "data_b64" not in item:
+            raise ValueError("bad file entry")
+        rel, data_b64 = item["path"], item["data_b64"]
+        if not isinstance(rel, str) or not rel or re.search(r"[\x00-\x1f\x7f]", rel):
+            raise ValueError("bad file path")
+        if not isinstance(data_b64, str):
+            raise ValueError("bad file data")
+        path = etterna.inside(stage_dir, rel)
+        if os.path.normcase(os.path.normpath(path)) == top:
+            raise ValueError("bad file path")
+        key = os.path.relpath(path, stage_dir).replace("\\", "/").casefold()
+        if key in seen:
+            raise ValueError(f"duplicate file path: {rel}")
+        seen.add(key)
+        prepared.append((path, base64.b64decode(data_b64, validate=True)))
+    return prepared
+
+
+def _write_skin_files(prepared):
+    for path, data in prepared:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+
+
 def _ask_folder(start):
     result = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, directory=start or "")
     if not result:
@@ -116,6 +189,9 @@ class Api:
         saved = _load_settings()
         self._choice = str(saved["skins_folder"]) if "skins_folder" in saved else None
         self._etterna = str(saved["etterna_folder"]) if "etterna_folder" in saved else None
+
+    def app_version(self):
+        return APP_VERSION
 
     def _skins_folder(self):
         """(folder, its skins) from the saved choice, the registry or the default place; else (None, [])."""
@@ -294,10 +370,55 @@ class Api:
         with self._lock:
             return etterna.undo(etterna.find(self._etterna))
 
+    def install_osu_skin(self, name, files):
+        """Creates a new skin folder in osu!'s Skins folder from [{"path", "data_b64"}], never overwriting."""
+        with self._lock:
+            skins_dir = self._skins_folder()[0]
+            if not skins_dir:
+                raise ValueError("osu!'s Skins folder was not found; pick it on the Start screen or save as .osk instead")
+            clean_name = _valid_skin_name(name)
+            target = os.path.join(skins_dir, clean_name)
+            if _skin_exists(skins_dir, clean_name, target):
+                raise ValueError(f'a skin named "{clean_name}" already exists; pick another name')
+            stage_raw = tempfile.mkdtemp(prefix=".receptor-fixer-tmp-", dir=skins_dir)
+            try:
+                stage_real = os.path.realpath(stage_raw)
+                prepared = _prepare_skin_files(stage_real, files, require_non_empty=True)
+                _write_skin_files(prepared)
+                os.rename(stage_raw, target)
+            except BaseException:
+                shutil.rmtree(stage_raw, ignore_errors=True)
+                raise
+            return {"folder": target, "name": clean_name}
+
+    def clone_osu_skin(self, skin, new_name, overrides):
+        """Copies an opened osu! skin (without backups) to a new folder and applies [{"path", "data_b64"}] overrides."""
+        with self._lock:
+            src = self._skins.get(skin)
+            if not src:
+                raise ValueError("no skin folder open")
+            clean_name = _valid_skin_name(new_name)
+            parent = self._skins_folder()[0] or os.path.dirname(src)
+            target = os.path.join(parent, clean_name)
+            if _skin_exists(parent, clean_name, target):
+                raise ValueError(f'a skin named "{clean_name}" already exists; pick another name')
+            stage_raw = tempfile.mkdtemp(prefix=".receptor-fixer-tmp-", dir=parent)
+            try:
+                stage_real = os.path.realpath(stage_raw)
+                prepared = _prepare_skin_files(stage_real, overrides, require_non_empty=False)
+                shutil.copytree(src, stage_raw, ignore=_copy_ignore, dirs_exist_ok=True)
+                _write_skin_files(prepared)
+                os.rename(stage_raw, target)
+            except BaseException:
+                shutil.rmtree(stage_raw, ignore_errors=True)
+                raise
+            return {"folder": target, "name": clean_name}
+
     def save_file(self, name, data_b64):
         """Shows a Save dialog and writes the file. Returns the path, or None if cancelled."""
         ext = os.path.splitext(name)[1].lower()
-        file_types = ({".zip": "ZIP archive (*.zip)", ".osk": "osu! skin (*.osk)"}.get(ext, "PNG image (*.png)"),)
+        # pywebview's file filter regex only allows letters, digits, underscores and spaces (no "!")
+        file_types = ({".zip": "ZIP archive (*.zip)", ".osk": "osu skin (*.osk)"}.get(ext, "PNG image (*.png)"),)
         result = webview.windows[0].create_file_dialog(
             webview.SAVE_DIALOG, save_filename=name, file_types=file_types
         )
